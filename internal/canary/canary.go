@@ -83,6 +83,8 @@ type Monitor struct {
 	ready    chan struct{} // closed while healthy
 	paused   bool
 	onChange func(healthy bool)
+	lastTick time.Time     // start of the most recent completed check
+	ticked   chan struct{} // closed and replaced after every check
 }
 
 type member struct {
@@ -97,7 +99,8 @@ type window struct{ from, to time.Time }
 // is permanently healthy.
 func New(cfg Config, check Check, cands []Candidate) *Monitor {
 	cfg = cfg.withDefaults()
-	m := &Monitor{cfg: cfg, check: check, now: time.Now, healthy: true, ready: make(chan struct{})}
+	m := &Monitor{cfg: cfg, check: check, now: time.Now, healthy: true,
+		ready: make(chan struct{}), ticked: make(chan struct{})}
 	close(m.ready)
 	m.timeout = func() time.Duration { return m.cfg.Timeout }
 	n := min(cfg.Size, len(cands))
@@ -170,6 +173,27 @@ func (m *Monitor) WaitHealthy(ctx context.Context) error {
 	}
 }
 
+// Settle blocks until the monitor has completed a check that started after t
+// (or returns at once if it has no canaries or is paused). After Settle,
+// DegradedDuring gives a final answer for any interval ending before t: a
+// problem that began then has had the chance to be noticed.
+func (m *Monitor) Settle(ctx context.Context, t time.Time) error {
+	for {
+		m.mu.Lock()
+		done := len(m.active) == 0 || m.paused || m.lastTick.After(t)
+		ch := m.ticked
+		m.mu.Unlock()
+		if done {
+			return nil
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 // DegradedDuring reports whether the network was unhealthy at any time in
 // [from, to]. Degraded periods start at the last good check before the
 // problem was noticed, so probes that failed just before detection are
@@ -230,35 +254,45 @@ func (m *Monitor) Tick(ctx context.Context) {
 	good := judge(res, baseline, m.cfg)
 
 	var rescued []Candidate // spares that proved the network fine
+	blip := false           // the network failed briefly and is fine again
 	if !good {
+		// Second opinion: probe spares and re-probe the canaries at once.
+		// Spares fine but canaries still failing: the canaries got blocked.
+		// Both fine: a short network blip that ended while we waited.
+		// Spares failing too: the network really is in trouble.
 		spares := m.takeSpares(len(active))
-		if len(spares) > 0 {
-			sres := m.probe(ctx, spareAddrs(spares))
-			if ctx.Err() != nil {
-				return
-			}
-			if judge(sres, baseline, m.cfg) {
-				// The canaries are the problem, not the network. Spares
-				// that answered replace them; spares that did not are
-				// dropped.
-				good = true
-				for i, r := range sres {
-					if r.ok {
-						rescued = append(rescued, Candidate{IP: spares[i].IP, RTT: r.rtt})
-					}
+		ips := append(spareAddrs(spares), addrs(active)...)
+		both := m.probe(ctx, ips)
+		if ctx.Err() != nil {
+			return
+		}
+		sres, again := both[:len(spares)], both[len(spares):]
+		switch {
+		case len(spares) > 0 && judge(sres, baseline, m.cfg) && !judge(again, baseline, m.cfg):
+			good = true
+			for i, r := range sres {
+				if r.ok {
+					rescued = append(rescued, Candidate{IP: spares[i].IP, RTT: r.rtt})
 				}
-			} else {
-				// The network really is in trouble; the spares' failures
-				// say nothing about them.
-				m.returnSpares(spares)
 			}
+		case judge(again, baseline, m.cfg):
+			blip = true
+			m.returnSpares(spares)
+		default:
+			m.returnSpares(spares)
 		}
 	}
 
 	m.mu.Lock()
-	var notify func(bool)
-	var state bool
-	if good {
+	var notify []bool
+	switch {
+	case blip && m.healthy:
+		// Record the blip so probes that failed in it are retried, but do
+		// not pause: it is already over.
+		m.windows = append(m.windows, window{from: m.lastGood, to: m.now()})
+		m.lastGood = start
+		notify = []bool{false, true}
+	case good || blip:
 		leftover := m.updateMembers(res, rescued)
 		m.spare = append(leftover, m.spare...)
 		m.lastGood = start
@@ -272,23 +306,29 @@ func (m *Monitor) Tick(ctx context.Context) {
 				m.healthy = true
 				m.windows[len(m.windows)-1].to = start
 				close(m.ready)
-				notify, state = m.onChange, true
+				notify = []bool{true}
 			}
 		}
-	} else {
+	default:
 		m.good = 0
 		if m.healthy {
 			m.healthy = false
 			m.windows = append(m.windows, window{from: m.lastGood})
 			m.ready = make(chan struct{})
-			notify, state = m.onChange, false
+			notify = []bool{false}
 		}
 	}
 	m.prune(start)
+	m.lastTick = start
+	close(m.ticked)
+	m.ticked = make(chan struct{})
+	onChange := m.onChange
 	m.mu.Unlock()
 
-	if notify != nil {
-		notify(state)
+	if onChange != nil {
+		for _, h := range notify {
+			onChange(h)
+		}
 	}
 }
 
