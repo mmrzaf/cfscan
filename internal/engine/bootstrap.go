@@ -50,7 +50,7 @@ func (e *Engine) bootstrap(ctx, bg context.Context) error {
 	}
 	if len(found) == 0 {
 		return fmt.Errorf("no Cloudflare address answered (%d tried; %s). Check your connection, and whether port %d or the SNI %q is blocked on this network",
-			last.Probed, orNone(last.topFailures(3)), e.cfg.Port, e.cfg.SNI)
+			last.Probed, orNone(last.TopFailures(3)), e.cfg.Port, e.cfg.SNI)
 	}
 
 	slices.SortFunc(found, func(a, b canary.Candidate) int {

@@ -3,12 +3,9 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"iter"
 	"net/netip"
 	"slices"
-	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -229,50 +226,6 @@ func sleep(ctx context.Context, d time.Duration) {
 	case <-t.C:
 	case <-ctx.Done():
 	}
-}
-
-// summary formats a one-line account of a stage.
-func (s StageStat) summary() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%-9s %d probed, %d ok (%.0f%%) in %s", s.Name, s.Probed, s.OK, pct(s.OK, s.Probed), round(s.Elapsed))
-	if f := s.topFailures(3); f != "" {
-		b.WriteString(" · failures: ")
-		b.WriteString(f)
-	}
-	return b.String()
-}
-
-// topFailures lists the n most common failure kinds, e.g. "timeout 310, reset 12".
-func (s StageStat) topFailures(n int) string {
-	type kv struct {
-		k string
-		v int
-	}
-	var kvs []kv
-	for k, v := range s.Failures {
-		kvs = append(kvs, kv{k, v})
-	}
-	sort.Slice(kvs, func(i, j int) bool {
-		if kvs[i].v != kvs[j].v {
-			return kvs[i].v > kvs[j].v
-		}
-		return kvs[i].k < kvs[j].k
-	})
-	parts := make([]string, 0, n)
-	for i, x := range kvs {
-		if i == n {
-			break
-		}
-		parts = append(parts, fmt.Sprintf("%s %d", x.k, x.v))
-	}
-	return strings.Join(parts, ", ")
-}
-
-func pct(a, b int) float64 {
-	if b == 0 {
-		return 0
-	}
-	return 100 * float64(a) / float64(b)
 }
 
 // errText shortens an error for display.
