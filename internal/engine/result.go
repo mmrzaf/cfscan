@@ -1,0 +1,190 @@
+package engine
+
+import (
+	"net/netip"
+	"slices"
+	"time"
+
+	"cfscan/internal/config"
+	"cfscan/internal/ranges"
+	"cfscan/internal/score"
+)
+
+// Result is everything a scan learned.
+type Result struct {
+	Mode     config.Mode
+	SNI      string
+	Started  time.Time
+	Elapsed  time.Duration
+	Seed     uint64
+	Partial  bool // interrupted before finishing
+	Network  Network
+	Canaries []netip.Addr
+	Hiccups  int           // times the network degraded during the scan
+	Timeout  time.Duration // final adaptive handshake timeout
+	Stages   []StageStat
+	Ranges   []RangeStat
+	// Finalists are every address that reached the finals, best first,
+	// rejected ones last.
+	Finalists []Finalist
+	// Best is the recommended list: the top finalists, spread across /24s
+	// and /16s.
+	Best     []Finalist
+	Warnings []string
+}
+
+// Network describes the client as Cloudflare sees it.
+type Network struct {
+	ClientIP string // public address
+	Location string // country code
+	Colo     string // colo serving the best canary
+}
+
+// StageStat summarizes one stage.
+type StageStat struct {
+	Name     string
+	Probed   int
+	OK       int
+	Failures map[string]int // by failure kind
+	Elapsed  time.Duration
+}
+
+// RangeStat summarizes what was learned about one input prefix.
+type RangeStat struct {
+	Prefix       netip.Prefix
+	Blocks       int // /24 blocks in scope
+	BlocksProbed int
+	BlocksOK     int // blocks with at least one working address
+	Probed       int
+	OK           int
+	Best         netip.Addr // lowest-latency working address found, if any
+	BestRTT      time.Duration
+}
+
+// Finalist is an address that reached the final evaluation.
+type Finalist struct {
+	IP         netip.Addr
+	Colo       string
+	ColoStable bool          // every round was served by the same colo
+	RTT        time.Duration // median TCP connect time
+	P90        time.Duration // 90th percentile TCP connect time
+	Jitter     time.Duration
+	TTFB       time.Duration // median edge time-to-first-byte
+	Loss       float64       // fraction of failed rounds
+	Rounds     int
+	Proto      string  // HTTP protocol on a held connection
+	Hold       string  // "ok", a failure reason, or "" when not run
+	Down       float64 // Mbit/s, -1 when not measured
+	Up         float64 // Mbit/s, -1 when not measured
+	SpeedNote  string  // why a speed measurement is missing or partial
+	Origin     time.Duration
+	Score      float64
+	Rejected   string // why the address was excluded, "" if it was not
+	complete   bool   // went through every test the scan requires
+}
+
+// provisional turns candidates into unevaluated finalists, used when a scan
+// is interrupted before the finals.
+func (e *Engine) provisional(cs []*candidate) []*Finalist {
+	out := make([]*Finalist, 0, len(cs))
+	for _, c := range cs {
+		f := &Finalist{IP: c.ip, Colo: c.colo, RTT: c.rtt, P90: c.rtt, Down: -1, Up: -1}
+		f.Score = score.Score(score.Input{RTT: c.rtt, P90: c.rtt, Down: -1, Up: -1,
+			Colo: score.MatchColo(c.colo, e.cfg.PreferColos)}, e.cfg.Weights)
+		f.complete = true
+		out = append(out, f)
+	}
+	return out
+}
+
+// finish ranks finalists, picks the best, and completes the result.
+func (e *Engine) finish(fs []*Finalist) *Result {
+	r := e.res
+	slices.SortStableFunc(fs, func(a, b *Finalist) int {
+		if ra, rb := a.Rejected != "", b.Rejected != ""; ra != rb {
+			if ra {
+				return 1
+			}
+			return -1
+		}
+		if a.complete != b.complete {
+			if a.complete {
+				return -1
+			}
+			return 1
+		}
+		switch {
+		case a.Score > b.Score:
+			return -1
+		case a.Score < b.Score:
+			return 1
+		case a.RTT != b.RTT:
+			if a.RTT < b.RTT {
+				return -1
+			}
+			return 1
+		}
+		return a.IP.Compare(b.IP)
+	})
+
+	var eligible []*Finalist
+	for _, f := range fs {
+		r.Finalists = append(r.Finalists, *f)
+		if f.Rejected == "" && f.complete {
+			eligible = append(eligible, f)
+		}
+	}
+	for _, f := range score.Pick(eligible, func(f *Finalist) netip.Addr { return f.IP }, e.cfg.Top, e.cfg.MaxPer24, e.cfg.MaxPer16) {
+		r.Best = append(r.Best, *f)
+	}
+
+	r.Canaries = e.mon.Canaries()
+	r.Hiccups = int(e.hiccups.Load())
+	r.Timeout = e.probeTimeout()
+	r.Ranges = e.rangeStats(r.Finalists)
+	r.Elapsed = time.Since(r.Started)
+	return r
+}
+
+func (e *Engine) rangeStats(fs []Finalist) []RangeStat {
+	if e.blocks == nil {
+		return nil
+	}
+	var out []RangeStat
+	for _, p := range e.space.Prefixes() {
+		rs := RangeStat{Prefix: p}
+		for _, b := range e.blocks {
+			if !p.Contains(ranges.FromU32(b.b.Base)) {
+				continue
+			}
+			rs.Blocks++
+			rs.Probed += b.probed
+			rs.OK += b.ok
+			if b.probed > 0 {
+				rs.BlocksProbed++
+			}
+			if b.ok > 0 {
+				rs.BlocksOK++
+			}
+		}
+		consider := func(ip netip.Addr, rtt time.Duration) {
+			if p.Contains(ip) && rtt > 0 && (!rs.Best.IsValid() || rtt < rs.BestRTT) {
+				rs.Best, rs.BestRTT = ip, rtt
+			}
+		}
+		for _, f := range fs {
+			if f.Rejected == "" {
+				consider(f.IP, f.RTT)
+			}
+		}
+		if !rs.Best.IsValid() {
+			for ip, c := range e.seen {
+				consider(ip, c.rtt)
+			}
+		}
+		if rs.Blocks > 0 {
+			out = append(out, rs)
+		}
+	}
+	return out
+}
