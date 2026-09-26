@@ -270,3 +270,93 @@ func TestSparesSurviveRealOutage(t *testing.T) {
 		t.Fatalf("spares = %d after an outage, want 3", len(m.spare))
 	}
 }
+
+func TestSettle(t *testing.T) {
+	m, _, c := newTest(3)
+	ctx := context.Background()
+	t0 := c.t
+	done := make(chan error, 1)
+	go func() { done <- m.Settle(ctx, t0) }()
+	select {
+	case <-done:
+		t.Fatal("Settle returned before any check started after t")
+	case <-time.After(20 * time.Millisecond):
+	}
+	c.add(time.Second)
+	m.Tick(ctx)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Settle did not return after a later check")
+	}
+	// Already settled: returns immediately.
+	if err := m.Settle(ctx, t0); err != nil {
+		t.Fatal(err)
+	}
+	// Paused or empty monitors never block.
+	m.Pause()
+	if err := m.Settle(ctx, c.t.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := New(Config{}, nil, nil).Settle(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	m.Resume()
+	if err := m.Settle(cctx, c.t.Add(time.Hour)); err == nil {
+		t.Fatal("Settle ignored cancellation")
+	}
+}
+
+// flakyNet fails every check until a given number of calls has been made.
+type flakyNet struct {
+	mu    sync.Mutex
+	calls int
+	until int
+}
+
+func (f *flakyNet) check(context.Context, netip.Addr) (time.Duration, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.calls <= f.until {
+		return 0, errors.New("timeout")
+	}
+	return 50 * time.Millisecond, nil
+}
+
+func TestBlipIsRecordedWithoutPausing(t *testing.T) {
+	f := &flakyNet{until: 3} // the three canaries fail once, then all is well
+	c := &clock{t: time.Unix(1000, 0)}
+	m := New(Config{Size: 3}, f.check, cands(6))
+	m.now = c.now
+	m.lastGood = c.t
+	var changes []bool
+	m.OnChange(func(h bool) { changes = append(changes, h) })
+
+	before := c.t
+	c.add(time.Second)
+	m.Tick(context.Background())
+	if !m.Healthy() {
+		t.Fatal("a blip that is already over should not pause scanning")
+	}
+	if !m.DegradedDuring(before.Add(100*time.Millisecond), before.Add(200*time.Millisecond)) {
+		t.Fatal("blip window not recorded")
+	}
+	if len(changes) != 2 || changes[0] || !changes[1] {
+		t.Fatalf("OnChange = %v, want [false true]", changes)
+	}
+	for _, ip := range m.Canaries() {
+		found := false
+		for _, c := range cands(3) {
+			found = found || c.IP == ip
+		}
+		if !found {
+			t.Fatalf("canaries replaced after a network blip: %v", m.Canaries())
+		}
+	}
+}
