@@ -1,0 +1,17 @@
+# Build output
+/bin/
+/dist/
+/cfscan
+
+# Test and coverage output
+*.out
+*.test
+coverage.html
+
+# Results written by `cfscan -o`
+/results/
+
+# Editors
+.idea/
+.vscode/
+*.swp
