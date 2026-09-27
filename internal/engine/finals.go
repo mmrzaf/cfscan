@@ -23,7 +23,6 @@ type finalist struct {
 	fails    int
 	lastErr  error
 	tested   bool // bandwidth measured
-	originOK bool
 }
 
 func (f *finalist) alive() bool { return f.Rejected == "" }
@@ -189,6 +188,9 @@ func (e *Engine) holdTest(ctx context.Context, fs []*finalist) {
 			start := time.Now()
 			h, err := e.prober.Hold(ctx, alive[i].IP, e.cfg.Hold, interval, e.traceTimeout())
 			out[i] = res{h, err, start, time.Now()}
+			if ctx.Err() == nil {
+				e.obs.Advance(err == nil)
+			}
 		})
 	}
 	all := make([]int, len(alive))
@@ -215,6 +217,7 @@ func (e *Engine) holdTest(ctx context.Context, fs []*finalist) {
 		}
 		if len(retry) > 0 {
 			e.obs.Logf("hold      re-testing %d addresses that failed while the network was unhealthy", len(retry))
+			e.obs.Stage("hold retry", len(retry))
 			hold(retry)
 		}
 	}
@@ -234,10 +237,13 @@ func (e *Engine) holdTest(ctx context.Context, fs []*finalist) {
 		default:
 			f.Hold = "ok"
 		}
-		e.obs.Advance(r.err == nil)
 	}
 	e.obs.Logf("hold      %d of %d kept a connection alive for %s", len(survivors(alive)), len(alive), round(e.cfg.Hold))
 }
+
+// speedGiveUp is how many addresses in a row may fail every bandwidth test
+// before the speed host is deemed unreachable.
+const speedGiveUp = 3
 
 // speedTest measures bandwidth of the most promising survivors, one at a
 // time so they do not compete for the link. Canary checks pause meanwhile:
@@ -258,9 +264,14 @@ func (e *Engine) speedTest(ctx context.Context, fs []*finalist) {
 	e.mon.Pause()
 	defer e.mon.Resume()
 	var lastErr error
-	measured := 0
+	measured, failedInARow := 0, 0
 	for _, f := range set {
 		if ctx.Err() != nil {
+			break
+		}
+		// Nothing has worked through several different addresses: the speed
+		// host itself is unreachable. Stop instead of timing out on each.
+		if measured == 0 && failedInARow == speedGiveUp {
 			break
 		}
 		r := e.prober.Speed(ctx, f.IP, e.cfg.SpeedHost, e.cfg.DownBytes, e.cfg.UpBytes, e.cfg.SpeedTimeout)
@@ -301,6 +312,9 @@ func (e *Engine) speedTest(ctx context.Context, fs []*finalist) {
 		}
 		if r.DownErr == nil || r.UpErr == nil {
 			measured++
+			failedInARow = 0
+		} else {
+			failedInARow++
 		}
 		f.SpeedNote = strings.Join(notes, "; ")
 		e.obs.Advance(r.DownErr == nil && r.UpErr == nil)
@@ -336,7 +350,6 @@ func (e *Engine) originTest(ctx context.Context, fs []*finalist) {
 		errs[i] = err
 		if err == nil {
 			f.Origin = stats.Median(o.TTFB)
-			f.originOK = true
 		}
 		e.obs.Advance(err == nil)
 	})
@@ -345,11 +358,11 @@ func (e *Engine) originTest(ctx context.Context, fs []*finalist) {
 	}
 	ok := 0
 	var lastErr error
-	for i, err := range errs {
+	for _, err := range errs {
 		if err == nil {
 			ok++
 		} else {
-			lastErr = errs[i]
+			lastErr = err
 		}
 	}
 	if ok == 0 {
