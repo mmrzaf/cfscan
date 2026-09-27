@@ -181,8 +181,12 @@ func (e *Engine) rangeStats(fs []Finalist) []RangeStat {
 			}
 		}
 		if !rs.Best.IsValid() {
-			for ip, c := range e.seen {
-				consider(ip, c.rtt)
+			// Nothing from this range reached the finals: fall back to the
+			// fastest single measurement.
+			for _, b := range e.blocks {
+				if b.best.IsValid() {
+					consider(b.best, b.bestRTT)
+				}
 			}
 		}
 		if rs.Blocks > 0 {

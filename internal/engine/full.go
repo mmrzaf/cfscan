@@ -52,8 +52,7 @@ func (e *Engine) exhaustive(ctx context.Context) []*candidate {
 			if !o.ok() {
 				return
 			}
-			b.ok++
-			b.rtts = append(b.rtts, o.s.connect)
+			b.success(o.ip, o.s.connect)
 			hits = append(hits, hit{o.ip, o.s.connect})
 			if !adapted {
 				totals = append(totals, o.s.total)

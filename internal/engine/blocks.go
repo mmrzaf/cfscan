@@ -19,6 +19,17 @@ type blockStat struct {
 	rtts    []time.Duration // connect times of successful probes
 	colos   []string
 	traceOK int
+	best    netip.Addr // fastest working address seen
+	bestRTT time.Duration
+}
+
+// success records a working address in the block.
+func (s *blockStat) success(ip netip.Addr, rtt time.Duration) {
+	s.ok++
+	s.rtts = append(s.rtts, rtt)
+	if !s.best.IsValid() || rtt < s.bestRTT {
+		s.best, s.bestRTT = ip, rtt
+	}
 }
 
 func (s *blockStat) wasTried(oct uint8) bool { return s.tried[oct>>6]&(1<<(oct&63)) != 0 }
@@ -94,8 +105,7 @@ func (e *Engine) record(o outcome, traced bool) {
 	if s := e.blockOf(o.ip); s != nil {
 		s.probed++
 		if o.ok() {
-			s.ok++
-			s.rtts = append(s.rtts, o.s.connect)
+			s.success(o.ip, o.s.connect)
 			if o.s.colo != "" {
 				s.colos = append(s.colos, o.s.colo)
 			}
