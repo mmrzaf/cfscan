@@ -148,3 +148,29 @@ func TestAIMD(t *testing.T) {
 		t.Fatalf("limiter not updated: %d", l.Limit())
 	}
 }
+
+func TestAIMDSlowsNearCeiling(t *testing.T) {
+	now := time.Unix(0, 0)
+	l := NewLimiter(20)
+	a := NewAIMD(l, 2, 100, 4, time.Second)
+	a.now = func() time.Time { return now }
+
+	if got, _ := a.Backoff(0.5); got != 10 {
+		t.Fatalf("backoff -> %d, want 10", got)
+	}
+	now = now.Add(2 * time.Second)
+	var seq []int
+	for range 4 {
+		seq = append(seq, a.Increase())
+	}
+	// Full steps below 3/4 of the ceiling (15), then one slot at a time.
+	want := []int{14, 18, 19, 20}
+	for i := range want {
+		if seq[i] != want[i] {
+			t.Fatalf("growth after backoff = %v, want %v", seq, want)
+		}
+	}
+	if got, _ := a.Backoff(0.75); got != 15 || a.Cuts() != 2 {
+		t.Fatalf("gentle backoff -> %d (cuts %d), want 15 (2)", got, a.Cuts())
+	}
+}
