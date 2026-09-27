@@ -75,8 +75,11 @@ func WriteTable(w io.Writer, r *engine.Result, verbose bool) error {
 		netDesc = fmt.Sprintf("%s (%s)", r.Network.ClientIP, orDash(r.Network.Location))
 	}
 	fmt.Fprintf(ew, "network %s · SNI %s · probe timeout %s", netDesc, r.SNI, dur(r.Timeout))
-	if r.Hiccups > 0 {
-		fmt.Fprintf(ew, " · %d network hiccup(s) handled", r.Hiccups)
+	if r.Concurrency > 0 {
+		fmt.Fprintf(ew, " · concurrency settled at %d", r.Concurrency)
+	}
+	if r.Hiccups > 0 || r.Congestion > 0 {
+		fmt.Fprintf(ew, "\nnetwork handled: %d hiccup(s), %d congestion signal(s)", r.Hiccups, r.Congestion)
 	}
 	fmt.Fprintln(ew)
 	fmt.Fprintln(ew)
@@ -352,21 +355,24 @@ type jsonRange struct {
 }
 
 type jsonResult struct {
-	Mode      string         `json:"mode"`
-	SNI       string         `json:"sni"`
-	Started   time.Time      `json:"started"`
-	Seconds   float64        `json:"seconds"`
-	Seed      uint64         `json:"seed"`
-	Partial   bool           `json:"partial"`
-	Network   engine.Network `json:"network"`
-	Canaries  []string       `json:"canaries"`
-	Hiccups   int            `json:"hiccups"`
-	TimeoutMs float64        `json:"probe_timeout_ms"`
-	Best      []jsonFinalist `json:"best"`
-	Finalists []jsonFinalist `json:"finalists"`
-	Stages    []jsonStage    `json:"stages"`
-	Ranges    []jsonRange    `json:"ranges,omitempty"`
-	Warnings  []string       `json:"warnings,omitempty"`
+	Mode        string         `json:"mode"`
+	SNI         string         `json:"sni"`
+	Started     time.Time      `json:"started"`
+	Seconds     float64        `json:"seconds"`
+	Seed        uint64         `json:"seed"`
+	Partial     bool           `json:"partial"`
+	Network     engine.Network `json:"network"`
+	Canaries    []string       `json:"canaries"`
+	Hiccups     int            `json:"hiccups"`
+	Congestion  int            `json:"congestion"`
+	Concurrency int            `json:"concurrency"`
+	BaselineMs  float64        `json:"baseline_handshake_ms"`
+	TimeoutMs   float64        `json:"probe_timeout_ms"`
+	Best        []jsonFinalist `json:"best"`
+	Finalists   []jsonFinalist `json:"finalists"`
+	Stages      []jsonStage    `json:"stages"`
+	Ranges      []jsonRange    `json:"ranges,omitempty"`
+	Warnings    []string       `json:"warnings,omitempty"`
 }
 
 // WriteJSON writes the full result as indented JSON.
@@ -388,6 +394,7 @@ func WriteJSON(w io.Writer, r *engine.Result) error {
 	out := jsonResult{
 		Mode: string(r.Mode), SNI: r.SNI, Started: r.Started, Seconds: round3(r.Elapsed.Seconds()),
 		Seed: r.Seed, Partial: r.Partial, Network: r.Network, Hiccups: r.Hiccups,
+		Congestion: r.Congestion, Concurrency: r.Concurrency, BaselineMs: msf(r.Baseline),
 		TimeoutMs: msf(r.Timeout), Best: conv(r.Best), Finalists: conv(r.Finalists),
 		Canaries: []string{}, Stages: []jsonStage{}, Warnings: r.Warnings,
 	}

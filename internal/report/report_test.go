@@ -27,7 +27,7 @@ func sample() *engine.Result {
 	return &engine.Result{
 		Mode: config.Smart, SNI: "example.com", Started: time.Unix(1_790_000_000, 0), Elapsed: 372 * time.Second,
 		Seed: 99, Network: engine.Network{ClientIP: "5.160.1.2", Location: "IR", Colo: "FRA"},
-		Canaries: []netip.Addr{netip.MustParseAddr("104.16.0.1")}, Hiccups: 1, Timeout: 1200 * time.Millisecond,
+		Canaries: []netip.Addr{netip.MustParseAddr("104.16.0.1")}, Hiccups: 1, Concurrency: 72, Timeout: 1200 * time.Millisecond,
 		Stages: []engine.StageStat{
 			{Name: "bootstrap", Probed: 192, OK: 150, Failures: map[string]int{"timeout": 42}},
 			{Name: "sweep", Probed: 5956, OK: 2331, Failures: map[string]int{"timeout": 3000, "reset": 625}},
@@ -47,7 +47,7 @@ func TestTable(t *testing.T) {
 	}
 	out := buf.String()
 	for _, want := range []string{
-		"cfscan smart", "seed 99", "5.160.1.2 (IR)", "SNI example.com", "1 network hiccup",
+		"cfscan smart", "seed 99", "5.160.1.2 (IR)", "SNI example.com", "1 hiccup(s)", "concurrency settled at 72",
 		"104.16.1.7", "FRA", "PROTO", "h2", "42ms", "38.2", "120ms", "87.1", "AMS*", "10%",
 		"Rejected finalists", "connection hold failed", "104.16.0.0/13",
 		"funnel  bootstrap 192→150 · sweep 5956→2331 · finals 3→2",
