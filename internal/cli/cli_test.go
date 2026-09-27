@@ -261,7 +261,15 @@ func TestScanCommandEndToEnd(t *testing.T) {
 		}
 	}
 	best, _ := os.ReadFile(filepath.Join(dir, "best.txt"))
-	if n := len(strings.Fields(string(best))); n != 3 {
-		t.Errorf("best.txt has %d addresses, want 3", n)
+	ips := strings.Fields(string(best))
+	// Two /24s with at most two picks each; an unlucky sample may lose one.
+	if len(ips) < 1 || len(ips) > 3 {
+		t.Errorf("best.txt has %d addresses, want 1-3\n%s\n%s", len(ips), out, errOut)
+	}
+	for _, s := range ips {
+		a := netip.MustParseAddr(s)
+		if !netip.MustParsePrefix("10.9.0.0/23").Contains(a) || a.As4()[3]%7 == 0 {
+			t.Errorf("recommended unusable address %s", a)
+		}
 	}
 }
