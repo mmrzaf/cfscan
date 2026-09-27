@@ -5,9 +5,9 @@ const scanUsage = `Usage: cfscan scan [flags]
 Discover the best Cloudflare edge addresses from this network.
 
 Modes (-m):
-  quick   sample ~1,600 /24s, short finals                   about 1 minute
-  smart   every /24, then drill into the best ones (default)  about 5-10 minutes
-  full    every single address, longest finals               about 30-90 minutes
+  quick   sample ~1,600 /24s, short finals                   about 1-1.5 minutes
+  smart   every /24, then drill into the best ones (default)  about 2-5 minutes
+  full    every single address, longest finals               about 40-90 minutes
 
 Target:
       --sni HOST          TLS SNI and Host used for every check. Use a domain you

@@ -47,7 +47,7 @@ addresses:
 | sweep     | TCP + TLS                 | 1        | find signal in every /24 |
 | expand    | TCP + TLS                 | 1        | quick: sample more of the best /16s |
 | rescue    | TCP + TLS                 | 1        | second chance for failed /24s in healthy /16s (or for all, if nothing worked) |
-| confirm   | trace (TCP+TLS+HTTP/2)    | 2        | per-/24 reliability, colo |
+| confirm   | trace (TCP+TLS+HTTP)      | 2        | per-/24 reliability, colo, protocol |
 | deep      | TCP + TLS                 | 2        | every address of the best /24s |
 | verify    | trace                     | 2        | proof the fastest ones really work |
 | finals    | trace × rounds, hold, speed, origin | – | ranking |
@@ -121,7 +121,7 @@ recommending, and filtered ones stop wasting time.
   difference between consecutive samples, which is what a user feels
   between connections). Rounds overlapping a degraded window are discarded
   and replaced, so a hiccup never shows up as loss on every address.
-- **Hold.** One keep-alive HTTP/2 connection per finalist, pinged every
+- **Hold.** One keep-alive connection per finalist, pinged every
   `hold/5`, must survive the whole hold duration without being
   re-established. This targets DPI that kills long-lived flows, which is
   exactly what an XHTTP tunnel is.
@@ -136,6 +136,15 @@ recommending, and filtered ones stop wasting time.
   URL several times with a cache buster. A 52x status means the edge could
   not reach the origin. If the origin check fails through every address, the
   origin is at fault and the check is ignored with a warning.
+
+## HTTP/2 is reported, not required
+
+The first version rejected addresses that did not negotiate HTTP/2. On a
+real Iranian mobile network every edge negotiated HTTP/1.1, even for
+`speed.cloudflare.com`, so that default rejected everything. XHTTP works
+over HTTP/1.1 in packet-up mode, so the protocol is now recorded per round
+and per held connection and shown in the results; `--require-h2` restores
+the strict check for setups that need it.
 
 ## Scoring
 

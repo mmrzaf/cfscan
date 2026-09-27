@@ -22,7 +22,8 @@ work, now, from where you are.
   scanner pauses and backs off, then re-tests everything that failed in the
   meantime, instead of blacklisting good addresses.
 - **It tests what XHTTP needs.** Every finalist must hold a long-lived
-  HTTP/2 connection, which DPI often kills while letting short ones through.
+  connection, which DPI often kills while letting short ones through, and
+  the negotiated protocol (HTTP/2 or HTTP/1.1) is reported for each address.
   Finalists are also measured over repeated rounds for latency, jitter and
   loss, get download and upload tests, and can optionally get an end-to-end
   check through to your origin.
@@ -87,13 +88,14 @@ been measured. Press it twice to quit immediately.
 
 | Mode    | What it does                                                        | Typical time |
 |---------|---------------------------------------------------------------------|--------------|
-| `quick` | Samples ~1,200 /24s spread over every /16, adds 400 more from the best /16s, rescues near-misses, checks 32 addresses in each of the 12 best /24s. Finals: 16 addresses × 5 rounds, 8s hold. | ~1 minute |
-| `smart` | Sweeps all 5,956 /24s, rescues near-misses, confirms the 500 fastest, then scans every address of the 40 best /24s. Finals: 30 addresses × 10 rounds, 20s hold. *(default)* | 5–10 minutes |
-| `full`  | Probes all ~1.5 million addresses, then verifies the 1,500 fastest. Finals: 40 addresses × 15 rounds, 30s hold. | 30–90 minutes |
+| `quick` | Samples ~1,200 /24s spread over every /16, adds 400 more from the best /16s, rescues near-misses, checks 32 addresses in each of the 12 best /24s. Finals: 16 addresses × 5 rounds, 8s hold. | 1–1.5 minutes |
+| `smart` | Sweeps all 5,956 /24s, rescues near-misses, confirms the 500 fastest, then scans every address of the 40 best /24s. Finals: 30 addresses × 10 rounds, 20s hold. *(default)* | 2–5 minutes |
+| `full`  | Probes all ~1.5 million addresses, then verifies the 1,500 fastest. Finals: 40 addresses × 15 rounds, 30s hold. | 40–90 minutes |
 | `test`  | (`cfscan test`) Runs the finals on addresses you supply.             | seconds |
 
 Times depend mostly on how much of the space is filtered on your network,
-because filtered addresses cost a full timeout.
+because filtered addresses cost a full timeout. (Measured on an Iranian
+mobile network where ~60% of the space was filtered: quick 1m15s, smart 2m16s.)
 
 ## How it works
 
@@ -105,12 +107,12 @@ because filtered addresses cost a full timeout.
                                           │
  sweep      5,956 /24s × 1 address        TCP + TLS (cert verified)
  rescue     failed /24s in mostly-working /16s get a second chance
- confirm    500 fastest /24s × 4 more     + /cdn-cgi/trace, HTTP/2, colo
+ confirm    500 fastest /24s × 4 more     + /cdn-cgi/trace, protocol, colo
  deep       40 best /24s × every address  (≤3 per /16, interleaved)
  verify     6 fastest per deep /24        + trace
                                           │
  finals     30 addresses                  10 trace rounds → latency, p90, jitter, loss
-                                          20s HTTP/2 hold
+                                          20s connection hold
                                           download + upload (best ~15, one at a time)
                                           origin TTFB (optional)
                                           → score → diverse top 10
@@ -127,8 +129,11 @@ in a good /24, and finds the best address inside it.
 **Checks get stricter as the pool shrinks.** The sweep only needs a TCP+TLS
 handshake. From the confirm stage on, every check is a real HTTP request to
 `/cdn-cgi/trace` on a fresh connection. It proves the edge serves your SNI,
-tells which data center (colo) answered, and confirms HTTP/2. That matters
-because XHTTP normally runs over HTTP/2 through Cloudflare.
+tells which data center (colo) answered, and which HTTP version was
+negotiated. XHTTP prefers HTTP/2 (stream-up mode) but also works over
+HTTP/1.1 (packet-up mode), which is all some networks negotiate, so the
+protocol is shown in the PROTO column rather than required. Use
+`--require-h2` to reject HTTP/1.1 addresses.
 
 **Network health (canaries).** A few known-good addresses, one per /16, are
 re-probed every 2 seconds. If most fail, or latency jumps well above the
@@ -151,7 +156,7 @@ off slow addresses that do work.
 **Finals.** Each finalist is measured over repeated rounds on fresh
 connections. A round disturbed by a network hiccup is thrown away and
 replaced. Addresses losing more than 20% of rounds are rejected. Survivors
-must then keep one HTTP/2 connection alive and working for the hold
+must then keep one connection alive and working for the hold
 duration. The most promising survivors get bandwidth tests one at a time, so
 they do not compete for the link. With `--origin`, every survivor also
 fetches a URL on your domain (with a cache buster) to measure the true
@@ -242,7 +247,7 @@ Run `cfscan scan -h` and `cfscan test -h` for all flags. The commonly used ones:
 | `-c, --concurrency N` | ceiling for in-flight probes |
 | `--ranges`, `--exclude`, `--fetch-ranges` | control the address space |
 | `--no-speed`, `--down`, `--up` | bandwidth tests |
-| `--hold D`, `--rounds N`, `--allow-http1` | finals |
+| `--hold D`, `--rounds N`, `--require-h2` | finals |
 | `--prefer-colo`, `--weights`, `--per-24`, `--per-16` | ranking |
 | `-f`, `-o`, `-v`, `-q` | output |
 

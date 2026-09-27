@@ -93,7 +93,7 @@ type Config struct {
 	Rounds         int
 	RoundInterval  time.Duration
 	Hold           time.Duration // 0 disables the hold test
-	RequireH2      bool // reject addresses that do not negotiate HTTP/2
+	RequireH2      bool          // reject addresses that do not negotiate HTTP/2
 	MaxLoss        float64
 	Speed          bool
 	SpeedCount     int // finalists speed-tested (0 = automatic)

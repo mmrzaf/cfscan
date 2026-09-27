@@ -131,7 +131,7 @@ Usage:
 Run 'cfscan <command> -h' for a command's flags.
 
 Examples:
-  cfscan scan --sni your.domain.com                 smart scan (about 5-10 minutes)
+  cfscan scan --sni your.domain.com                 smart scan (about 2-5 minutes)
   cfscan scan -m quick --sni your.domain.com        quick scan (about a minute)
   cfscan scan -m full --sni your.domain.com -o out  every address, results saved to ./out
   cfscan test --sni your.domain.com -i out/best.txt re-check yesterday's winners
