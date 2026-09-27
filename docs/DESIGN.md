@@ -46,7 +46,7 @@ addresses:
 | bootstrap | TCP + TLS                 | 1        | canaries, timeout calibration |
 | sweep     | TCP + TLS                 | 1        | find signal in every /24 |
 | expand    | TCP + TLS                 | 1        | quick: sample more of the best /16s |
-| rescue    | TCP + TLS                 | 1        | smart: second chance for failed /24s in healthy /16s |
+| rescue    | TCP + TLS                 | 1        | second chance for failed /24s in healthy /16s (or for all, if nothing worked) |
 | confirm   | trace (TCP+TLS+HTTP/2)    | 2        | per-/24 reliability, colo |
 | deep      | TCP + TLS                 | 2        | every address of the best /24s |
 | verify    | trace                     | 2        | proof the fastest ones really work |
@@ -58,6 +58,13 @@ for failures caused by the network are separate (see below).
 The sweep order is shuffled, and the deep stage interleaves /24s, so no
 single prefix receives a burst of connections. Bursts look like a scan, and
 some filters react to them.
+
+One probe per /24 is cheap but fragile: a single unlucky address can hide a
+working /24. Rescue gives failed /24s in mostly-working /16s a second address.
+If the sweep found nothing at all (while the canaries prove Cloudflare is
+reachable), every /24 gets a second address. If no /24 passes confirmation,
+the deep stage falls back to /24s with handshake evidence and lets its own
+verification decide.
 
 Block quality for the deep stage is `passRate² × 100ms/(100ms + median RTT) ×
 colo factor`. The pass rate is Laplace-smoothed, `(ok+1)/(probed+2)`, so one

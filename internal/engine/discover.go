@@ -127,18 +127,26 @@ func (e *Engine) expansion(all []*blockStat, n int) []*blockStat {
 
 // rescuable returns blocks whose only probe failed although most of their
 // /16 works: probably an unlucky address or a lost packet, not a bad block.
+// If nothing at all worked, every failed block gets a second chance: the
+// canaries prove Cloudflare is reachable, so a sweep without a single
+// success is more likely bad luck than a fully blocked space.
 func (e *Engine) rescuable(all []*blockStat) []*blockStat {
-	var out []*blockStat
+	var out, failed []*blockStat
+	anyOK := false
 	for _, a := range areas(all) {
 		probed, ok, _ := a.totals()
-		if probed < 2 || ok*2 < probed {
-			continue
-		}
+		anyOK = anyOK || ok > 0
 		for _, b := range a.blocks {
 			if b.probed > 0 && b.ok == 0 {
-				out = append(out, b)
+				failed = append(failed, b)
+				if probed >= 2 && ok*2 >= probed {
+					out = append(out, b)
+				}
 			}
 		}
+	}
+	if !anyOK {
+		out = failed
 	}
 	e.shuffle(out)
 	return out
@@ -172,12 +180,19 @@ func (e *Engine) confirm(ctx context.Context, blocks []*blockStat) {
 
 // deepSet returns the best confirmed blocks, at most BlocksPer16 per /16
 // (relaxed if that would leave the set short).
+//
+// If no block passed a trace in the confirm stage (a handful of unlucky
+// addresses can do that on a small space), blocks with handshake evidence
+// are used instead: the deep stage's own verification will sort them out.
 func (e *Engine) deepSet(all []*blockStat) []*blockStat {
 	var bs []*blockStat
 	for _, b := range all {
 		if b.traceOK > 0 {
 			bs = append(bs, b)
 		}
+	}
+	if len(bs) == 0 {
+		bs = byLatency(all)
 	}
 	q := make(map[*blockStat]float64, len(bs))
 	for _, b := range bs {

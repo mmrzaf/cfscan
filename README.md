@@ -87,7 +87,7 @@ been measured. Press it twice to quit immediately.
 
 | Mode    | What it does                                                        | Typical time |
 |---------|---------------------------------------------------------------------|--------------|
-| `quick` | Samples ~1,200 /24s spread over every /16, adds 400 more from the best /16s, checks 32 addresses in each of the 12 best /24s. Finals: 16 addresses × 5 rounds, 8s hold. | ~1 minute |
+| `quick` | Samples ~1,200 /24s spread over every /16, adds 400 more from the best /16s, rescues near-misses, checks 32 addresses in each of the 12 best /24s. Finals: 16 addresses × 5 rounds, 8s hold. | ~1 minute |
 | `smart` | Sweeps all 5,956 /24s, rescues near-misses, confirms the 500 fastest, then scans every address of the 40 best /24s. Finals: 30 addresses × 10 rounds, 20s hold. *(default)* | 5–10 minutes |
 | `full`  | Probes all ~1.5 million addresses, then verifies the 1,500 fastest. Finals: 40 addresses × 15 rounds, 30s hold. | 30–90 minutes |
 | `test`  | (`cfscan test`) Runs the finals on addresses you supply.             | seconds |

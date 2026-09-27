@@ -138,6 +138,7 @@ func Default(mode Mode) Config {
 		c.Concurrency = 128
 		c.SampleBlocks = 1200
 		c.ExpandBlocks = 400
+		c.Rescue = true
 		c.ConfirmBlocks = 120
 		c.ConfirmIPs = 2
 		c.DeepBlocks = 12
