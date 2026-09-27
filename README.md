@@ -147,11 +147,16 @@ network hiccupped" from "this range is blocked", because most of the space
 fails anyway. If the canaries fail but spare canaries work, the canaries
 themselves got blocked, and they are replaced.
 
-**Adaptive concurrency.** In-flight probes grow slowly while the network is
-healthy and are halved on trouble (AIMD, like TCP congestion control). This
-keeps the scan from flooding your link, which would corrupt the measurements
-or get the scan flagged. Local socket exhaustion also backs off instead of
-blaming the address. The handshake timeout adapts too, to about twice the
+**Adaptive concurrency.** Too many connection attempts at once fill a
+mobile link's queues, inflate every measurement and can get the scan
+flagged. The scanner measures the canaries' handshake time *quietly* at the
+start (the baseline). When the canaries later answer at more than twice
+that, the link is congested and concurrency is cut by a quarter. When they
+fail, it is halved. Otherwise it grows, fast at first, then one slot at a
+time near the level where trouble last began (AIMD with a remembered
+ceiling, like TCP). The report shows where it settled: on a university
+network it stays near the ceiling, while a mobile network settles far lower.
+Local socket exhaustion also backs off instead of blaming the address. The handshake timeout adapts too, to about twice the
 95th-percentile handshake time. That makes later stages fast without cutting
 off slow addresses that do work.
 

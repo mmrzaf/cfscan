@@ -80,8 +80,17 @@ During a sweep most probes fail, so an error rate says nothing about the
 user's link. Instead a `canary.Monitor` re-probes a few known-good
 addresses, one per /16 so they don't share fate, every 2 seconds. A check
 is bad if fewer than half answer, or if their median handshake time exceeds
-both `3 × baseline` and `baseline + 150ms`. The baseline is a slow EWMA that
-is updated only while healthy.
+both `3 × baseline` and `baseline + 150ms`. A check where they answer but
+take more than `2 × baseline` (and 50 ms more) signals congestion instead:
+no pause, just a gentler backoff (below).
+
+The baseline is measured quietly: the bootstrap probes its sample all at
+once for speed, which on a mobile link inflated handshake times 2–4×. So
+the chosen canaries are re-measured afterwards, four at a time. From then
+on the baseline moves down quickly but up only slowly and only for small
+changes. A baseline that followed latency upwards would make congestion
+invisible, and that is exactly what real scans on Iranian mobile networks
+showed before this was fixed.
 
 - **Degraded windows** start at the *last good check* before the problem
   was seen, because anything that failed after that check may have failed
@@ -100,11 +109,16 @@ is updated only while healthy.
   - spares failing too → real outage; pause until two good checks in a row
 - **Pausing.** While degraded, workers block before starting new probes.
 
-On top of this, an AIMD controller adjusts concurrency. It adds a step every
-500 ms while the network is healthy and the limiter is saturated, and halves
-on degradation or on local socket exhaustion (EMFILE, EADDRNOTAVAIL, ...),
-with a 2-second cooldown. Local errors are retried and never count against
-an address.
+On top of this, an AIMD controller adjusts concurrency. It grows every
+500 ms while the network is healthy and the limiter is saturated. It is cut
+to ¾ on congestion and halved on failure (outage, blip or local socket
+exhaustion such as EMFILE or EADDRNOTAVAIL), with a 2-second cooldown.
+Like TCP's slow-start threshold, it remembers the limit at the last cut and
+grows by full steps only below ¾ of it, then by one slot at a time. Without
+that memory, real mobile scans regrew from 96 to 192 in four seconds,
+overloaded the link, got cut, and repeated this more than 50 times,
+stretching a 2½-minute scan to 17 minutes. Local errors are retried and
+never count against an address.
 
 ## Timeouts
 
