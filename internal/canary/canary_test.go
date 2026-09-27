@@ -74,8 +74,8 @@ func TestEmptyMonitorIsHealthy(t *testing.T) {
 func TestOutageAndRecovery(t *testing.T) {
 	m, f, c := newTest(3)
 	ctx := context.Background()
-	var changes []bool
-	m.OnChange(func(h bool) { changes = append(changes, h) })
+	var events []EventKind
+	m.OnEvent(func(ev Event) { events = append(events, ev.Kind) })
 
 	c.add(time.Second)
 	lastGood := c.t
@@ -125,8 +125,8 @@ func TestOutageAndRecovery(t *testing.T) {
 	if !m.DegradedDuring(recovered.Add(-time.Second), recovered.Add(time.Second)) {
 		t.Error("probe overlapping the window not reported")
 	}
-	if len(changes) != 2 || changes[0] || !changes[1] {
-		t.Errorf("OnChange calls = %v, want [false true]", changes)
+	if len(events) != 2 || events[0] != Degraded || events[1] != Recovered {
+		t.Errorf("events = %v, want [Degraded Recovered]", events)
 	}
 }
 
@@ -335,8 +335,8 @@ func TestBlipIsRecordedWithoutPausing(t *testing.T) {
 	m := New(Config{Size: 3}, f.check, cands(6))
 	m.now = c.now
 	m.lastGood = c.t
-	var changes []bool
-	m.OnChange(func(h bool) { changes = append(changes, h) })
+	var events []EventKind
+	m.OnEvent(func(ev Event) { events = append(events, ev.Kind) })
 
 	before := c.t
 	c.add(time.Second)
@@ -347,8 +347,8 @@ func TestBlipIsRecordedWithoutPausing(t *testing.T) {
 	if !m.DegradedDuring(before.Add(100*time.Millisecond), before.Add(200*time.Millisecond)) {
 		t.Fatal("blip window not recorded")
 	}
-	if len(changes) != 2 || changes[0] || !changes[1] {
-		t.Fatalf("OnChange = %v, want [false true]", changes)
+	if len(events) != 1 || events[0] != Blip {
+		t.Fatalf("events = %v, want [Blip]", events)
 	}
 	for _, ip := range m.Canaries() {
 		found := false
@@ -358,5 +358,66 @@ func TestBlipIsRecordedWithoutPausing(t *testing.T) {
 		if !found {
 			t.Fatalf("canaries replaced after a network blip: %v", m.Canaries())
 		}
+	}
+}
+
+func TestCongestion(t *testing.T) {
+	m, f, c := newTest(3) // baseline 50ms
+	var got []Event
+	m.OnEvent(func(ev Event) { got = append(got, ev) })
+	setAll := func(d time.Duration) {
+		f.set(func(f *fakeNet) {
+			for _, cd := range cands(3) {
+				f.rtt[cd.IP] = d
+			}
+		})
+	}
+	// 2.4x slower but answering: congested, not degraded.
+	setAll(120 * time.Millisecond)
+	c.add(time.Second)
+	m.Tick(context.Background())
+	// Mildly slower: fine.
+	setAll(60 * time.Millisecond)
+	c.add(time.Second)
+	m.Tick(context.Background())
+	if !m.Healthy() {
+		t.Fatal("congestion must not pause probing")
+	}
+	var congested []Event
+	for _, ev := range got {
+		if ev.Kind == Congested {
+			congested = append(congested, ev)
+		} else {
+			t.Errorf("unexpected event %v", ev.Kind)
+		}
+	}
+	if len(congested) != 1 || congested[0].Latency != 120*time.Millisecond || congested[0].Baseline != 50*time.Millisecond {
+		t.Fatalf("congested events = %+v", congested)
+	}
+}
+
+func TestBaselineDoesNotFollowLoad(t *testing.T) {
+	m, f, c := newTest(3) // baseline 50ms
+	for range 20 {
+		f.set(func(f *fakeNet) {
+			for _, cd := range cands(3) {
+				f.rtt[cd.IP] = 90 * time.Millisecond // persistent 1.8x inflation
+			}
+		})
+		c.add(time.Second)
+		m.Tick(context.Background())
+	}
+	if b := m.Baseline(); b > 60*time.Millisecond {
+		t.Fatalf("baseline crept up to %v under persistent load", b)
+	}
+	f.set(func(f *fakeNet) {
+		for _, cd := range cands(3) {
+			f.rtt[cd.IP] = 30 * time.Millisecond
+		}
+	})
+	c.add(time.Second)
+	m.Tick(context.Background())
+	if b := m.Baseline(); b >= 50*time.Millisecond {
+		t.Fatalf("baseline did not follow a faster network down: %v", b)
 	}
 }

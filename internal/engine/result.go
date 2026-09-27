@@ -15,18 +15,21 @@ import (
 
 // Result is everything a scan learned.
 type Result struct {
-	Mode     config.Mode
-	SNI      string
-	Started  time.Time
-	Elapsed  time.Duration
-	Seed     uint64
-	Partial  bool // interrupted before finishing
-	Network  Network
-	Canaries []netip.Addr
-	Hiccups  int           // times the network degraded during the scan
-	Timeout  time.Duration // final adaptive handshake timeout
-	Stages   []StageStat
-	Ranges   []RangeStat
+	Mode        config.Mode
+	SNI         string
+	Started     time.Time
+	Elapsed     time.Duration
+	Seed        uint64
+	Partial     bool // interrupted before finishing
+	Network     Network
+	Canaries    []netip.Addr
+	Hiccups     int           // times the network failed (outages and blips)
+	Congestion  int           // times canaries showed the link was congested
+	Concurrency int           // concurrency limit the scan settled at
+	Baseline    time.Duration // quiet canary handshake time
+	Timeout     time.Duration // final adaptive handshake timeout
+	Stages      []StageStat
+	Ranges      []RangeStat
 	// Finalists are every address that reached the finals, best first,
 	// rejected ones last.
 	Finalists []Finalist
@@ -143,6 +146,9 @@ func (e *Engine) finish(fs []*Finalist) *Result {
 
 	r.Canaries = e.mon.Canaries()
 	r.Hiccups = int(e.hiccups.Load())
+	r.Congestion = int(e.congestion.Load())
+	r.Concurrency = e.lim.Limit()
+	r.Baseline = e.mon.Baseline()
 	r.Timeout = e.probeTimeout()
 	r.Ranges = e.rangeStats(r.Finalists)
 	r.Elapsed = time.Since(r.Started)

@@ -69,9 +69,11 @@ type Engine struct {
 	aimd *throttle.AIMD
 	mon  *canary.Monitor
 
-	timeout   atomic.Int64 // adaptive handshake timeout, ns
-	localErrs atomic.Int64 // local socket errors since the last control tick
-	hiccups   atomic.Int64
+	timeout    atomic.Int64 // adaptive handshake timeout, ns
+	localErrs  atomic.Int64 // local socket errors since the last control tick
+	hiccups    atomic.Int64
+	congestion atomic.Int64
+	notes      notes
 
 	blocks      map[uint32]*blockStat
 	seen        map[netip.Addr]*candidate
@@ -200,8 +202,17 @@ func (e *Engine) adaptTimeout(totals []time.Duration) {
 	if len(totals) < 20 {
 		return
 	}
-	p95 := stats.Percentile(totals, 0.95)
-	t := min(max(2*p95+250*time.Millisecond, e.cfg.MinTimeout), e.cfg.Timeout)
+	e.fitTimeout(totals, 2)
+}
+
+// fitTimeout sets the handshake timeout to factor × the 95th percentile of
+// samples plus a margin, within the configured bounds.
+func (e *Engine) fitTimeout(samples []time.Duration, factor int) {
+	if len(samples) == 0 {
+		return
+	}
+	p95 := stats.Percentile(samples, 0.95)
+	t := min(max(time.Duration(factor)*p95+250*time.Millisecond, e.cfg.MinTimeout), e.cfg.Timeout)
 	old := time.Duration(e.timeout.Swap(int64(t)))
 	if old != t {
 		e.obs.Logf("probe timeout set to %s (95%% of handshakes finish within %s)", round(t), round(p95))
@@ -214,6 +225,37 @@ func (e *Engine) warnf(format string, args ...any) {
 	e.res.Warnings = append(e.res.Warnings, msg)
 	e.mu.Unlock()
 	e.obs.Logf("warning: %s", msg)
+}
+
+// notes rate-limits repetitive log lines: at most one per key every
+// noteEvery, with a count of the ones suppressed in between.
+type notes struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+	skip map[string]int
+}
+
+const noteEvery = 15 * time.Second
+
+func (n *notes) logf(obs Observer, key, format string, args ...any) {
+	n.mu.Lock()
+	if n.last == nil {
+		n.last, n.skip = map[string]time.Time{}, map[string]int{}
+	}
+	now := time.Now()
+	if now.Sub(n.last[key]) < noteEvery {
+		n.skip[key]++
+		n.mu.Unlock()
+		return
+	}
+	skipped := n.skip[key]
+	n.last[key], n.skip[key] = now, 0
+	n.mu.Unlock()
+	msg := fmt.Sprintf(format, args...)
+	if skipped > 0 {
+		msg += fmt.Sprintf(" (+%d more since the last note)", skipped)
+	}
+	obs.Logf("%s", msg)
 }
 
 // candidate is an address that passed at least a handshake.

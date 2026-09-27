@@ -38,6 +38,11 @@ type Config struct {
 	SlowMargin time.Duration // ...and exceeds baseline + SlowMargin (default 150ms)
 	Recover    int           // consecutive good checks needed to recover (default 2)
 	Strikes    int           // lone failures before a canary is replaced (default 3)
+	// Congestion reports a Congested event when canaries answer but their
+	// median latency exceeds baseline × Congestion (and baseline +
+	// CongestionMargin). Defaults 2 and 50ms.
+	Congestion       float64
+	CongestionMargin time.Duration
 }
 
 func (c Config) withDefaults() Config {
@@ -62,6 +67,12 @@ func (c Config) withDefaults() Config {
 	if c.Strikes <= 0 {
 		c.Strikes = 3
 	}
+	if c.Congestion <= 1 {
+		c.Congestion = 2
+	}
+	if c.CongestionMargin <= 0 {
+		c.CongestionMargin = 50 * time.Millisecond
+	}
 	return c
 }
 
@@ -82,9 +93,35 @@ type Monitor struct {
 	windows  []window
 	ready    chan struct{} // closed while healthy
 	paused   bool
-	onChange func(healthy bool)
+	onEvent  func(Event)
 	lastTick time.Time     // start of the most recent completed check
 	ticked   chan struct{} // closed and replaced after every check
+	downAt   time.Time     // when the current outage was noticed
+}
+
+// EventKind classifies a health event.
+type EventKind uint8
+
+// Health events.
+const (
+	// Degraded: the network stopped working; probing pauses.
+	Degraded EventKind = iota + 1
+	// Recovered: the network works again after a Degraded event.
+	Recovered
+	// Blip: the network failed briefly and was already fine again by the
+	// time it was re-checked. Recorded as a degraded window, no pause.
+	Blip
+	// Congested: canaries answer, but much slower than their baseline.
+	// Usually self-inflicted: too many probes in flight for the link.
+	Congested
+)
+
+// Event describes a change in network health.
+type Event struct {
+	Kind     EventKind
+	Latency  time.Duration // Congested: median canary latency
+	Baseline time.Duration // Congested: the quiet reference latency
+	Down     time.Duration // Recovered: how long the outage lasted
 }
 
 type member struct {
@@ -119,11 +156,11 @@ func New(cfg Config, check Check, cands []Candidate) *Monitor {
 // follow the engine's adaptive timeout.
 func (m *Monitor) SetTimeout(f func() time.Duration) { m.timeout = f }
 
-// OnChange registers f to be called (outside the monitor's lock) whenever the
-// health state flips.
-func (m *Monitor) OnChange(f func(healthy bool)) {
+// OnEvent registers f to be called (outside the monitor's lock, from the
+// monitor's goroutine) for every health event.
+func (m *Monitor) OnEvent(f func(Event)) {
 	m.mu.Lock()
-	m.onChange = f
+	m.onEvent = f
 	m.mu.Unlock()
 }
 
@@ -284,21 +321,21 @@ func (m *Monitor) Tick(ctx context.Context) {
 	}
 
 	m.mu.Lock()
-	var notify []bool
+	var events []Event
 	switch {
 	case blip && m.healthy:
 		// Record the blip so probes that failed in it are retried, but do
 		// not pause: it is already over.
 		m.windows = append(m.windows, window{from: m.lastGood, to: m.now()})
 		m.lastGood = start
-		notify = []bool{false, true}
+		events = append(events, Event{Kind: Blip})
 	case good || blip:
 		leftover := m.updateMembers(res, rescued)
 		m.spare = append(leftover, m.spare...)
 		m.lastGood = start
 		if m.healthy {
-			if med := stats.Median(okRTTs(res)); med > 0 {
-				m.baseline = (m.baseline*4 + med) / 5
+			if med := stats.Median(okRTTs(res)); med > 0 && m.track(med) {
+				events = append(events, Event{Kind: Congested, Latency: med, Baseline: m.baseline})
 			}
 		} else {
 			m.good++
@@ -306,30 +343,50 @@ func (m *Monitor) Tick(ctx context.Context) {
 				m.healthy = true
 				m.windows[len(m.windows)-1].to = start
 				close(m.ready)
-				notify = []bool{true}
+				events = append(events, Event{Kind: Recovered, Down: start.Sub(m.downAt)})
 			}
 		}
 	default:
 		m.good = 0
 		if m.healthy {
 			m.healthy = false
+			m.downAt = start
 			m.windows = append(m.windows, window{from: m.lastGood})
 			m.ready = make(chan struct{})
-			notify = []bool{false}
+			events = append(events, Event{Kind: Degraded})
 		}
 	}
 	m.prune(start)
 	m.lastTick = start
 	close(m.ticked)
 	m.ticked = make(chan struct{})
-	onChange := m.onChange
+	onEvent := m.onEvent
 	m.mu.Unlock()
 
-	if onChange != nil {
-		for _, h := range notify {
-			onChange(h)
+	if onEvent != nil {
+		for _, ev := range events {
+			onEvent(ev)
 		}
 	}
+}
+
+// track follows the canaries' quiet latency and reports congestion. The
+// baseline moves down quickly and up only slowly and only for small
+// changes: under load latency inflates, and a baseline that followed it
+// would make the congestion signal disappear. Must hold m.mu.
+func (m *Monitor) track(med time.Duration) (congested bool) {
+	b := m.baseline
+	switch {
+	case b <= 0 || med <= b:
+		m.baseline = (b + med) / 2
+		if b <= 0 {
+			m.baseline = med
+		}
+	case med < b*3/2:
+		m.baseline = b + (med-b)/10
+	}
+	limit := max(time.Duration(float64(b)*m.cfg.Congestion), b+m.cfg.CongestionMargin)
+	return b > 0 && med > limit
 }
 
 // updateMembers counts strikes for canaries that failed while the network was

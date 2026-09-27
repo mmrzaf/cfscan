@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/netip"
@@ -10,6 +11,7 @@ import (
 
 	"cfscan/internal/canary"
 	"cfscan/internal/score"
+	"cfscan/internal/stats"
 )
 
 // Bootstrap sample sizes: small enough to finish in seconds, spread across
@@ -72,21 +74,75 @@ func (e *Engine) bootstrap(ctx, bg context.Context) error {
 	// the network does.
 	picked := score.Pick(found, func(c canary.Candidate) netip.Addr { return c.IP }, e.cfg.Canaries+8, 1, 1)
 
-	e.adaptTimeout(totals)
+	// The burst above measures handshakes under its own load, which on a
+	// mobile link inflates them several times over. Re-measure the chosen
+	// canaries quietly: that is the baseline congestion is judged against,
+	// and what the timeout is fitted to.
+	quiet, samples := e.calibrate(ctx, picked)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if len(quiet) > 0 {
+		picked = quiet
+		e.fitTimeout(samples, 3)
+	} else {
+		e.fitTimeout(totals, 2)
+	}
 	e.mon = canary.New(canary.Config{Size: e.cfg.Canaries, Interval: e.cfg.CanaryInterval}, e.canaryCheck, picked)
 	e.mon.SetTimeout(e.probeTimeout)
-	e.mon.OnChange(func(healthy bool) {
-		if healthy {
-			e.obs.Logf("network recovered; resuming")
-			return
-		}
-		e.hiccups.Add(1)
-		n, _ := e.aimd.Decrease()
-		e.obs.Logf("network degraded; pausing (concurrency now %d), failed probes will be retried", n)
-	})
+	e.mon.OnEvent(e.onHealth)
 	go e.mon.Run(bg)
 
 	return e.identify(ctx, picked)
+}
+
+// calibrate handshakes each candidate twice, four at a time, and returns
+// those that answered with their best quiet time (sorted), plus every
+// sample taken.
+func (e *Engine) calibrate(ctx context.Context, cands []canary.Candidate) ([]canary.Candidate, []time.Duration) {
+	res := make([][]time.Duration, len(cands))
+	for range 2 {
+		parallel(ctx, len(cands), 4, func(i int) {
+			hctx, cancel := context.WithTimeout(ctx, e.cfg.Timeout)
+			defer cancel()
+			if hs, err := e.prober.Handshake(hctx, cands[i].IP); err == nil {
+				res[i] = append(res[i], hs.Total())
+			}
+		})
+	}
+	var out []canary.Candidate
+	var samples []time.Duration
+	for i, c := range cands {
+		if len(res[i]) > 0 {
+			out = append(out, canary.Candidate{IP: c.IP, RTT: stats.Min(res[i])})
+			samples = append(samples, res[i]...)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b canary.Candidate) int { return cmp.Compare(a.RTT, b.RTT) })
+	return out, samples
+}
+
+// onHealth reacts to network health events from the canary monitor.
+func (e *Engine) onHealth(ev canary.Event) {
+	switch ev.Kind {
+	case canary.Degraded:
+		e.hiccups.Add(1)
+		n, _ := e.aimd.Decrease()
+		e.obs.Logf("network down; pausing probes (concurrency now %d)", n)
+	case canary.Recovered:
+		e.obs.Logf("network back after %s; resuming, failed probes will be retried", round(ev.Down))
+	case canary.Blip:
+		e.hiccups.Add(1)
+		if n, cut := e.aimd.Decrease(); cut {
+			e.notes.logf(e.obs, "blip", "network blip; failed probes will be retried (concurrency now %d)", n)
+		}
+	case canary.Congested:
+		e.congestion.Add(1)
+		if n, cut := e.aimd.Backoff(0.75); cut {
+			e.notes.logf(e.obs, "congestion", "link congested: canaries answer in %s instead of %s; concurrency now %d",
+				round(ev.Latency), round(ev.Baseline), n)
+		}
+	}
 }
 
 // pool returns the blocks to draw canaries from, without touching the
