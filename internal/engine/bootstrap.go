@@ -22,12 +22,18 @@ func (e *Engine) bootstrap(ctx, bg context.Context) error {
 	var found []canary.Candidate
 	var totals []time.Duration
 	var last StageStat
+	// The sample is small and the concurrency controller is not running
+	// yet: probe the whole sample at once instead of creeping through it at
+	// the starting limit with the long initial timeout. Afterwards the
+	// controller starts from the normal, cautious limit.
+	defer e.lim.SetLimit(e.lim.Limit())
 	for _, n := range bootstrapRounds {
 		blocks := e.spread(e.pool(), n)
 		ips := make([]netip.Addr, len(blocks))
 		for i, b := range blocks {
 			ips[i] = b.b.Host(e.rng.IntN(b.b.Size()))
 		}
+		e.lim.SetLimit(min(e.cfg.Concurrency, len(ips)))
 		last = e.run(ctx, batch{
 			name:     "bootstrap",
 			total:    len(ips),
