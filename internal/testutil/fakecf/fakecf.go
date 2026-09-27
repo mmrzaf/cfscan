@@ -248,7 +248,22 @@ type Network struct {
 	outage atomic.Bool
 	// Dials counts every dial attempt.
 	Dials atomic.Int64
+
+	inflight atomic.Int64
+	capacity atomic.Int64 // 0 = unlimited
+	perExtra atomic.Int64 // ns of added latency per dial beyond capacity
 }
+
+// SetCongestion models a bufferbloated uplink: every dial in flight beyond
+// capacity adds perExtra latency to each new dial, like a mobile link whose
+// queues fill up when too many connections are opened at once.
+func (n *Network) SetCongestion(capacity int, perExtra time.Duration) {
+	n.capacity.Store(int64(capacity))
+	n.perExtra.Store(int64(perExtra))
+}
+
+// Inflight returns the number of dials in progress.
+func (n *Network) Inflight() int { return int(n.inflight.Load()) }
 
 // NewNetwork returns a Network that asks route how to treat each address.
 func NewNetwork(route func(netip.Addr) Behavior) *Network {
@@ -268,6 +283,8 @@ func (n *Network) SetOutage(down bool) { n.outage.Store(down) }
 // DialContext implements probe.Dialer.
 func (n *Network) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	n.Dials.Add(1)
+	cur := n.inflight.Add(1)
+	defer n.inflight.Add(-1)
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return nil, err
@@ -279,6 +296,9 @@ func (n *Network) DialContext(ctx context.Context, network, address string) (net
 	if n.outage.Load() || b.Blackhole {
 		<-ctx.Done()
 		return nil, &net.OpError{Op: "dial", Net: network, Err: ctx.Err()}
+	}
+	if c := n.capacity.Load(); c > 0 && cur > c {
+		b.Latency += time.Duration(cur-c) * time.Duration(n.perExtra.Load())
 	}
 	if b.Latency > 0 {
 		t := time.NewTimer(b.Latency)
