@@ -498,3 +498,56 @@ func TestHTTP1AcceptedByDefault(t *testing.T) {
 		t.Fatalf("protocols = %v; want the HTTP/1-only address accepted and labelled", protos)
 	}
 }
+
+// countingCanceler cancels after n items of a stage have finished.
+type countingCanceler struct {
+	stage  string
+	n      int64
+	cancel func()
+	cur    atomic.Value
+	done   atomic.Int64
+}
+
+func (o *countingCanceler) Stage(name string, _ int) { o.cur.Store(name) }
+func (o *countingCanceler) Advance(bool) {
+	if o.cur.Load() == o.stage && o.done.Add(1) == o.n {
+		o.cancel()
+	}
+}
+func (o *countingCanceler) Status(int, bool)    {}
+func (o *countingCanceler) Logf(string, ...any) {}
+
+// Like the report from a real network: a full scan interrupted mid-sweep
+// must count the failures it saw and name a best address for every range
+// that had working addresses.
+func TestInterruptedFullScanStats(t *testing.T) {
+	w := newWorld(t)
+	c := w.config(config.Full)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	obs := &countingCanceler{stage: "sweep", n: 2500, cancel: cancel}
+	r, err := w.engine(t, c, obs).Scan(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Partial {
+		t.Fatal("not marked partial")
+	}
+	var sweep engine.StageStat
+	for _, s := range r.Stages {
+		if s.Name == "sweep" {
+			sweep = s
+		}
+	}
+	if sweep.Failures["timeout"] == 0 {
+		t.Errorf("interrupted sweep dropped its timeouts: %+v", sweep)
+	}
+	for _, rs := range r.Ranges {
+		if rs.Prefix.String() == "10.3.0.0/22" && rs.Probed == 0 {
+			t.Errorf("blackholed range shows as never probed: %+v", rs)
+		}
+		if rs.OK > 0 && !rs.Best.IsValid() {
+			t.Errorf("range %s has %d working addresses but no best", rs.Prefix, rs.OK)
+		}
+	}
+}
