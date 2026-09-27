@@ -131,7 +131,9 @@ handshake. From the confirm stage on, every check is a real HTTP request to
 `/cdn-cgi/trace` on a fresh connection. It proves the edge serves your SNI,
 tells which data center (colo) answered, and which HTTP version was
 negotiated. XHTTP prefers HTTP/2 (stream-up mode) but also works over
-HTTP/1.1 (packet-up mode), which is all some networks negotiate, so the
+HTTP/1.1 (packet-up mode). Which one you get depends on the domain behind
+the SNI (`speed.cloudflare.com` only offers HTTP/1.1; a normal zone offers
+HTTP/2) and sometimes on the network, so the
 protocol is shown in the PROTO column rather than required. Use
 `--require-h2` to reject HTTP/1.1 addresses.
 

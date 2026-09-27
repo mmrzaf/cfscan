@@ -139,12 +139,16 @@ recommending, and filtered ones stop wasting time.
 
 ## HTTP/2 is reported, not required
 
-The first version rejected addresses that did not negotiate HTTP/2. On a
-real Iranian mobile network every edge negotiated HTTP/1.1, even for
-`speed.cloudflare.com`, so that default rejected everything. XHTTP works
-over HTTP/1.1 in packet-up mode, so the protocol is now recorded per round
-and per held connection and shown in the results; `--require-h2` restores
-the strict check for setups that need it.
+The first version rejected addresses that did not negotiate HTTP/2. With
+the default SNI, `speed.cloudflare.com`, every edge negotiated HTTP/1.1, so
+that default rejected everything. With a user's own domain on the same
+network, the same edges negotiated HTTP/2: which protocol is offered
+depends on the zone behind the SNI, not only on the network. XHTTP works
+over either (stream-up over HTTP/2, packet-up over HTTP/1.1), so the
+protocol is recorded per round and per held connection and shown in the
+results; `--require-h2` restores the strict check for setups that need it.
+This is one more reason to scan with your own domain as `--sni`: it is the
+only way to see the protocol your tunnel will actually get.
 
 ## Scoring
 
