@@ -20,6 +20,7 @@ type finalist struct {
 	connects []time.Duration
 	ttfbs    []time.Duration
 	colos    []string
+	protos   []string
 	fails    int
 	lastErr  error
 	tested   bool // bandwidth measured
@@ -140,6 +141,7 @@ func (e *Engine) rounds(ctx context.Context, fs []*finalist) {
 			f.connects = append(f.connects, x.s.connect)
 			f.ttfbs = append(f.ttfbs, x.s.ttfb)
 			f.colos = append(f.colos, x.s.colo)
+			f.protos = append(f.protos, x.s.proto)
 		}
 	}
 	if len(kept) > 0 {
@@ -157,6 +159,7 @@ func (e *Engine) summarize(fs []*finalist) {
 		if c, stable := stats.Mode(f.colos); c != "" {
 			f.Colo, f.ColoStable = c, stable
 		}
+		f.Proto, _ = stats.Mode(f.protos)
 		if f.Rounds == 0 {
 			continue
 		}
@@ -226,7 +229,9 @@ func (e *Engine) holdTest(ctx context.Context, fs []*finalist) {
 	}
 	for i, f := range alive {
 		r := out[i]
-		f.Proto = r.h.Proto
+		if r.h.Proto != "" {
+			f.Proto = r.h.Proto
+		}
 		switch {
 		case r.err != nil:
 			f.Hold = errText(r.err)

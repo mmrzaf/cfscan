@@ -124,8 +124,12 @@ func (e *Engine) identify(ctx context.Context, cands []canary.Candidate) error {
 		if t.Loc != "" && t.Loc != "IR" {
 			e.warnf("Cloudflare sees you in %s (%s). If a VPN or proxy is running, turn it off: results would describe its network, not yours", t.Loc, t.ClientIP)
 		}
-		if e.cfg.RequireH2 && t.Proto != "HTTP/2.0" {
-			e.warnf("the edge answered with %s instead of HTTP/2; addresses will fail the HTTP/2 check (use --allow-http1 to accept them)", t.Proto)
+		if t.Proto != "HTTP/2.0" {
+			if e.cfg.RequireH2 {
+				e.warnf("the edge negotiated %s (TLS ALPN %q) instead of HTTP/2, and --require-h2 is set: addresses doing the same will be rejected", t.Proto, t.ALPN)
+			} else {
+				e.obs.Logf("note: the edge negotiated %s (TLS ALPN %q), not HTTP/2; XHTTP works over it in packet-up mode. The PROTO column shows what each address negotiates", t.Proto, t.ALPN)
+			}
 		}
 		return nil
 	}

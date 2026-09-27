@@ -18,6 +18,7 @@ type sample struct {
 	total   time.Duration // connect + TLS
 	ttfb    time.Duration // trace only
 	colo    string        // trace only
+	proto   string        // trace only, e.g. "HTTP/2.0"
 }
 
 type outcome struct {
@@ -247,7 +248,7 @@ func (e *Engine) traceCheck(ctx context.Context, ip netip.Addr) (sample, error) 
 	ctx, cancel := context.WithTimeout(ctx, e.traceTimeout())
 	defer cancel()
 	t, err := e.prober.Trace(ctx, ip)
-	s := sample{connect: t.Connect, total: t.Total(), ttfb: t.TTFB, colo: t.Colo}
+	s := sample{connect: t.Connect, total: t.Total(), ttfb: t.TTFB, colo: t.Colo, proto: t.Proto}
 	if err != nil {
 		return s, err
 	}

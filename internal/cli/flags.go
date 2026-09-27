@@ -40,6 +40,7 @@ type options struct {
 	interval   time.Duration
 	hold       time.Duration
 	allowHTTP1 bool
+	requireH2  bool
 	maxLoss    float64
 	noSpeed    bool
 	down       string
@@ -119,6 +120,7 @@ func newFlagSet(cmd string, o *options, stderr io.Writer) *flag.FlagSet {
 	fs.DurationVar(&o.interval, "interval", 0, "")
 	fs.DurationVar(&o.hold, "hold", 0, "")
 	boolean(&o.allowHTTP1, "allow-http1", "")
+	boolean(&o.requireH2, "require-h2", "")
 	fs.Float64Var(&o.maxLoss, "max-loss", 0, "")
 	boolean(&o.noSpeed, "no-speed", "")
 	str(&o.down, "down", "", "")
@@ -218,8 +220,11 @@ func buildConfig(cmd string, fs *flag.FlagSet, o *options) (config.Config, error
 	if set["hold"] {
 		c.Hold = o.hold
 	}
-	if o.allowHTTP1 {
-		c.RequireH2 = false
+	// HTTP/1.1 is accepted by default; --allow-http1 is kept so existing
+	// command lines keep working.
+	c.RequireH2 = o.requireH2
+	if o.requireH2 && o.allowHTTP1 {
+		errs = append(errs, errors.New("--require-h2 and --allow-http1 cannot be combined"))
 	}
 	if set["max-loss"] {
 		c.MaxLoss = o.maxLoss

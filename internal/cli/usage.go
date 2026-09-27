@@ -35,7 +35,9 @@ Finals:
       --rounds N          measurement rounds per finalist
       --interval D        time between rounds
       --hold D            keep a connection open this long (0 disables)
-      --allow-http1       do not require HTTP/2
+      --require-h2        reject addresses that do not negotiate HTTP/2 (by default
+                          HTTP/1.1 is accepted: XHTTP then uses packet-up mode)
+      --allow-http1       accept HTTP/1.1 (the default; kept for compatibility)
       --max-loss F        reject finalists failing more than this fraction (default 0.2)
       --no-speed          skip bandwidth tests
       --down SIZE         download size per test, e.g. 1MB (0 disables)
@@ -83,7 +85,9 @@ Evaluation:
       --rounds N          measurement rounds (default 10)
       --interval D        time between rounds (default 2s)
       --hold D            keep a connection open this long (default 20s, 0 disables)
-      --allow-http1       do not require HTTP/2
+      --require-h2        reject addresses that do not negotiate HTTP/2 (by default
+                          HTTP/1.1 is accepted: XHTTP then uses packet-up mode)
+      --allow-http1       accept HTTP/1.1 (the default; kept for compatibility)
       --max-loss F        reject addresses failing more than this fraction (default 0.2)
       --no-speed          skip bandwidth tests
       --down SIZE         download size per test (default 1MB)

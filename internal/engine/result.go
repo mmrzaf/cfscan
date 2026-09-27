@@ -75,7 +75,7 @@ type Finalist struct {
 	TTFB       time.Duration // median edge time-to-first-byte
 	Loss       float64       // fraction of failed rounds
 	Rounds     int
-	Proto      string  // HTTP protocol on a held connection
+	Proto      string  // negotiated HTTP protocol, e.g. "HTTP/2.0"
 	Hold       string  // "ok", a failure reason, or "" when not run
 	Down       float64 // Mbit/s, -1 when not measured
 	Up         float64 // Mbit/s, -1 when not measured

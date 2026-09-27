@@ -93,7 +93,7 @@ type Config struct {
 	Rounds         int
 	RoundInterval  time.Duration
 	Hold           time.Duration // 0 disables the hold test
-	RequireH2      bool
+	RequireH2      bool // reject addresses that do not negotiate HTTP/2
 	MaxLoss        float64
 	Speed          bool
 	SpeedCount     int // finalists speed-tested (0 = automatic)
@@ -123,7 +123,6 @@ func Default(mode Mode) Config {
 		MinTimeout:     time.Second,
 		Canaries:       3,
 		CanaryInterval: 2 * time.Second,
-		RequireH2:      true,
 		MaxLoss:        0.2,
 		Speed:          true,
 		OriginRequests: 3,

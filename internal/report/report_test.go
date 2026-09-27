@@ -48,7 +48,7 @@ func TestTable(t *testing.T) {
 	out := buf.String()
 	for _, want := range []string{
 		"cfscan smart", "seed 99", "5.160.1.2 (IR)", "SNI example.com", "1 network hiccup",
-		"104.16.1.7", "FRA", "42ms", "38.2", "120ms", "87.1", "AMS*", "10%",
+		"104.16.1.7", "FRA", "PROTO", "h2", "42ms", "38.2", "120ms", "87.1", "AMS*", "10%",
 		"Rejected finalists", "connection hold failed", "104.16.0.0/13",
 		"funnel  bootstrap 192→150 · sweep 5956→2331 · finals 3→2",
 		"best    104.16.1.7,172.64.9.9", "warning: something odd", "timeout 3000",

@@ -149,8 +149,17 @@ func writeFinalists(w io.Writer, fs []engine.Finalist, legend bool) {
 		speed = speed || f.Down >= 0 || f.Up >= 0
 		varied = varied || (!f.ColoStable && f.Rounds > 0)
 	}
-	cols := []string{"#", "IP", "COLO", "RTT", "P90", "JITTER", "LOSS"}
+	proto := false
+	for _, f := range fs {
+		proto = proto || f.Proto != ""
+	}
+	cols := []string{"#", "IP", "COLO"}
 	left := map[int]bool{1: true, 2: true}
+	if proto {
+		cols = append(cols, "PROTO")
+		left[3] = true
+	}
+	cols = append(cols, "RTT", "P90", "JITTER", "LOSS")
 	if speed {
 		cols = append(cols, "DOWN", "UP")
 	}
@@ -164,9 +173,15 @@ func writeFinalists(w io.Writer, fs []engine.Finalist, legend bool) {
 		if !f.ColoStable && f.Rounds > 0 {
 			colo += "*"
 		}
-		row := []string{strconv.Itoa(i + 1), f.IP.String(), colo, ms(f.RTT), ms(f.P90), ms(f.Jitter), fmt.Sprintf("%.0f%%", 100*f.Loss)}
+		row := []string{strconv.Itoa(i + 1), f.IP.String(), colo}
+		if proto {
+			row = append(row, shortProto(f.Proto))
+		}
+		row = append(row, ms(f.RTT))
 		if f.Rounds == 0 {
-			row[4], row[5], row[6] = "-", "-", "-"
+			row = append(row, "-", "-", "-")
+		} else {
+			row = append(row, ms(f.P90), ms(f.Jitter), fmt.Sprintf("%.0f%%", 100*f.Loss))
 		}
 		if speed {
 			row = append(row, mbps(f.Down), mbps(f.Up))
@@ -474,6 +489,17 @@ func ms(d time.Duration) string {
 		return fmt.Sprintf("%dms", d.Round(time.Millisecond).Milliseconds())
 	}
 	return dur(d)
+}
+
+// shortProto turns "HTTP/2.0" into "h2" and "HTTP/1.1" into "h1.1".
+func shortProto(p string) string {
+	switch p {
+	case "":
+		return "-"
+	case "HTTP/2.0":
+		return "h2"
+	}
+	return "h" + strings.TrimPrefix(p, "HTTP/")
 }
 
 func msOrDash(d time.Duration) string {

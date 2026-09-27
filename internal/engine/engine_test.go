@@ -99,6 +99,7 @@ func (w *world) config(mode config.Mode) config.Config {
 	c.SpeedTimeout = 2 * time.Second
 	c.Top = 4
 	c.Seed = 7
+	c.RequireH2 = true // the world has an HTTP/1-only range that must lose
 	switch mode {
 	case config.Smart:
 		c.ConfirmBlocks = 12
@@ -477,5 +478,23 @@ func TestDeterministicWithSeed(t *testing.T) {
 	}
 	if a, b := run(), run(); a != b {
 		t.Errorf("same seed, different sampling: %q vs %q", a, b)
+	}
+}
+
+func TestHTTP1AcceptedByDefault(t *testing.T) {
+	w := newWorld(t)
+	c := w.config(config.Test)
+	c.RequireH2 = false
+	h1 := netip.MustParseAddr("10.6.0.1")
+	r, err := w.engine(t, c, nil).Test(ctxT(t, 60*time.Second), []netip.Addr{h1, best})
+	if err != nil {
+		t.Fatal(err)
+	}
+	protos := map[netip.Addr]string{}
+	for _, f := range r.Best {
+		protos[f.IP] = f.Proto
+	}
+	if protos[h1] != "HTTP/1.1" || protos[best] != "HTTP/2.0" {
+		t.Fatalf("protocols = %v; want the HTTP/1-only address accepted and labelled", protos)
 	}
 }
