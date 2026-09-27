@@ -86,7 +86,7 @@ func (e *Engine) run(ctx context.Context, b batch) StageStat {
 				return // aborted, not measured
 			}
 			e.obs.Advance(o.ok())
-			if o.ok() || pass == maxPasses {
+			if o.ok() || pass == maxPasses || definitive(o.err) {
 				final(o)
 				return
 			}
@@ -196,6 +196,18 @@ func (e *Engine) probeOne(ctx context.Context, ip netip.Addr, b batch) outcome {
 			return outcome{ip: ip, err: err, start: start, end: end}
 		}
 	}
+}
+
+// definitive reports whether a failure is an answer from the other side
+// (refused, wrong certificate, bad HTTP response) rather than silence or
+// interference. Such failures cannot be caused by our own link being down,
+// so they need no second opinion from the health monitor.
+func definitive(err error) bool {
+	switch probe.KindOf(err) {
+	case probe.KindRefused, probe.KindCert, probe.KindHTTP, probe.KindProtocol:
+		return true
+	}
+	return false
 }
 
 func (e *Engine) handshakeCheck(ctx context.Context, ip netip.Addr) (sample, error) {

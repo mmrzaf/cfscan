@@ -119,8 +119,8 @@ func (e *Engine) identify(ctx context.Context, cands []canary.Candidate) error {
 			continue
 		}
 		e.res.Network = Network{ClientIP: t.ClientIP, Location: t.Loc, Colo: t.Colo}
-		e.obs.Logf("network: you are %s (%s); canaries %s, nearest colo %s, baseline handshake %s",
-			orNone(t.ClientIP), orNone(t.Loc), addrList(e.mon.Canaries()), t.Colo, round(e.mon.Baseline()))
+		e.obs.Logf("network: you are %s (%s); served by %s; canaries %s; baseline handshake %s",
+			orNone(t.ClientIP), orNone(t.Loc), t.Colo, addrList(e.mon.Canaries()), round(e.mon.Baseline()))
 		if t.Loc != "" && t.Loc != "IR" {
 			e.warnf("Cloudflare sees you in %s (%s). If a VPN or proxy is running, turn it off: results would describe its network, not yours", t.Loc, t.ClientIP)
 		}
