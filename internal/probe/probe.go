@@ -174,12 +174,16 @@ func (p *Prober) transport(ip netip.Addr, port int, sni string, keepAlive bool, 
 
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-// roundTrip sends one request and returns the response and the time from the
-// request being written to the first response byte.
+// roundTrip sends one request and returns the response and its time to first
+// byte.
 func (p *Prober) roundTrip(ctx context.Context, c *http.Client, method, host, target string, body io.Reader, size int64) (*http.Response, time.Duration, error) {
-	var wrote, first atomic.Int64
+	// TTFB runs from getting a (dialed or reused) connection to the first
+	// response byte. GotConn is always reported before the request is
+	// written; WroteHeaders is not a safe anchor, because with HTTP/2 it can
+	// be reported after the response has already started arriving.
+	var got, first atomic.Int64
 	trace := &httptrace.ClientTrace{
-		WroteHeaders:         func() { wrote.CompareAndSwap(0, time.Now().UnixNano()) },
+		GotConn:              func(httptrace.GotConnInfo) { got.Store(time.Now().UnixNano()) },
 		GotFirstResponseByte: func() { first.Store(time.Now().UnixNano()) },
 	}
 	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), method, "https://"+host+target, body)
@@ -198,8 +202,8 @@ func (p *Prober) roundTrip(ctx context.Context, c *http.Client, method, host, ta
 		return nil, 0, wrap(OpHTTP, err)
 	}
 	var ttfb time.Duration
-	if w, f := wrote.Load(), first.Load(); w > 0 && f > w {
-		ttfb = time.Duration(f - w)
+	if g, f := got.Load(), first.Load(); g > 0 && f > g {
+		ttfb = time.Duration(f - g)
 	}
 	return resp, ttfb, nil
 }
