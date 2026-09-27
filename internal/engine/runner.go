@@ -61,7 +61,8 @@ const (
 // network problem that overlapped it: failed probes are held as suspects
 // until the end of the pass, the monitor is allowed to settle, and suspects
 // that turn out to have failed during a degraded period are re-run in
-// another pass. Probes aborted because ctx ended are dropped.
+// another pass. Probes aborted because ctx ended are dropped; failures
+// still awaiting a verdict when ctx ends are counted as failures.
 func (e *Engine) run(ctx context.Context, b batch) StageStat {
 	st := StageStat{Name: b.name, Failures: map[string]int{}}
 	start := time.Now()
@@ -96,7 +97,15 @@ func (e *Engine) run(ctx context.Context, b batch) StageStat {
 				last = o.end
 			}
 		})
-		if ctx.Err() != nil || len(suspects) == 0 || e.mon.Settle(ctx, last) != nil {
+		if len(suspects) == 0 {
+			break
+		}
+		if ctx.Err() != nil || e.mon.Settle(ctx, last) != nil {
+			// Interrupted before a verdict: the probes did fail, so count
+			// them as failures rather than dropping them from the stats.
+			for _, sp := range suspects {
+				final(sp.outcome())
+			}
 			break
 		}
 		var retry []netip.Addr
