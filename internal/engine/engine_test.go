@@ -551,3 +551,40 @@ func TestInterruptedFullScanStats(t *testing.T) {
 		}
 	}
 }
+
+// A mobile-like uplink: past 12 simultaneous connection attempts, each extra
+// one adds 5ms to everyone. Real scans on Iranian mobile networks showed the
+// failure mode: the burst inflated the baseline, the controller kept
+// regrowing to the ceiling, and the scan paused dozens of times. The
+// scanner must notice the congestion, back off, and settle well below the
+// configured ceiling without pausing over and over.
+func TestCongestedUplinkSettles(t *testing.T) {
+	w := newWorld(t)
+	w.net.SetCongestion(12, 5*time.Millisecond)
+	c := w.config(config.Smart)
+	c.Concurrency = 64
+	c.MinConcurrency = 4
+	r, err := w.engine(t, c, nil).Scan(ctxT(t, 120*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Congestion == 0 {
+		t.Error("congestion was never detected")
+	}
+	if r.Concurrency >= 64 {
+		t.Errorf("concurrency settled at %d, want well below the ceiling of 64", r.Concurrency)
+	}
+	if r.Baseline > 60*time.Millisecond {
+		t.Errorf("baseline %v was measured under the bootstrap burst, not quietly", r.Baseline)
+	}
+	if len(r.Best) == 0 {
+		t.Fatal("no results")
+	}
+	good := netip.MustParsePrefix("10.1.0.0/22")
+	for _, f := range r.Best {
+		if !good.Contains(f.IP) && !netip.MustParsePrefix("10.2.0.0/22").Contains(f.IP) {
+			t.Errorf("recommended %s from an unusable range", f.IP)
+		}
+	}
+	t.Logf("settled at %d, %d congestion signals, %d hiccups, baseline %v, %v", r.Concurrency, r.Congestion, r.Hiccups, r.Baseline, r.Elapsed)
+}
