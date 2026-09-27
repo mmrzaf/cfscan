@@ -79,7 +79,7 @@ func (e *Engine) run(ctx context.Context, b batch) StageStat {
 	name, targets, n := b.name, b.targets, b.total
 	for pass := 1; ; pass++ {
 		e.obs.Stage(name, n)
-		var suspects []outcome
+		var suspects []suspect
 		var last time.Time
 		e.pass(ctx, b, targets, n, func(o outcome) {
 			if o.err != nil && ctx.Err() != nil {
@@ -90,7 +90,7 @@ func (e *Engine) run(ctx context.Context, b batch) StageStat {
 				final(o)
 				return
 			}
-			suspects = append(suspects, o)
+			suspects = append(suspects, newSuspect(o))
 			if o.end.After(last) {
 				last = o.end
 			}
@@ -99,11 +99,11 @@ func (e *Engine) run(ctx context.Context, b batch) StageStat {
 			break
 		}
 		var retry []netip.Addr
-		for _, o := range suspects {
-			if e.mon.DegradedDuring(o.start, o.end) {
-				retry = append(retry, o.ip)
+		for _, sp := range suspects {
+			if e.mon.DegradedDuring(time.Unix(0, sp.start), time.Unix(0, sp.end)) {
+				retry = append(retry, sp.ip)
 			} else {
-				final(o)
+				final(sp.outcome())
 			}
 		}
 		if len(retry) == 0 {
@@ -120,6 +120,32 @@ func (e *Engine) run(ctx context.Context, b batch) StageStat {
 	}
 	return st
 }
+
+// suspect is a failed probe awaiting the health monitor's verdict, stored
+// compactly: a full scan can hold a million of them at once.
+type suspect struct {
+	ip         netip.Addr
+	start, end int64 // unix nanoseconds
+	kind       probe.Kind
+}
+
+func newSuspect(o outcome) suspect {
+	return suspect{ip: o.ip, start: o.start.UnixNano(), end: o.end.UnixNano(), kind: probe.KindOf(o.err)}
+}
+
+// outcome rebuilds the failure with a shared error of the same kind (sinks
+// and statistics only look at the kind).
+func (s suspect) outcome() outcome {
+	return outcome{ip: s.ip, err: kindErrors[s.kind], start: time.Unix(0, s.start), end: time.Unix(0, s.end)}
+}
+
+var kindErrors = func() map[probe.Kind]error {
+	m := map[probe.Kind]error{}
+	for k := probe.KindOther; k <= probe.KindCanceled; k++ {
+		m[k] = probe.NewError("probe", k, errors.New(k.String()))
+	}
+	return m
+}()
 
 // pass probes targets with a pool of workers, calling sink for each outcome
 // from the calling goroutine.
