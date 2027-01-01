@@ -51,7 +51,8 @@ best    104.18.39.21,172.67.180.9,104.17.211.140,...
 
 ## Install
 
-You need Go 1.23 or newer.
+You need Go 1.27 or newer. Prebuilt binaries for Linux, macOS and Windows
+are attached to each [release](https://github.com/mmrzaf/cfscan/releases).
 
 ```sh
 git clone <this repo> cfscan && cd cfscan
