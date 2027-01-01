@@ -282,7 +282,7 @@ func ValidateHost(s string) error {
 			return fmt.Errorf("%q is not a valid host name", s)
 		}
 		for _, r := range label {
-			if !(r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			if r != '-' && r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
 				return fmt.Errorf("%q is not a valid host name", s)
 			}
 		}

@@ -159,7 +159,7 @@ func TestAIMDSlowsNearCeiling(t *testing.T) {
 		t.Fatalf("backoff -> %d, want 10", got)
 	}
 	now = now.Add(2 * time.Second)
-	var seq []int
+	seq := make([]int, 0, 4)
 	for range 4 {
 		seq = append(seq, a.Increase())
 	}

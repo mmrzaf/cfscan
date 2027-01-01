@@ -136,12 +136,14 @@ type window struct{ from, to time.Time }
 // is permanently healthy.
 func New(cfg Config, check Check, cands []Candidate) *Monitor {
 	cfg = cfg.withDefaults()
-	m := &Monitor{cfg: cfg, check: check, now: time.Now, healthy: true,
-		ready: make(chan struct{}), ticked: make(chan struct{})}
+	m := &Monitor{
+		cfg: cfg, check: check, now: time.Now, healthy: true,
+		ready: make(chan struct{}), ticked: make(chan struct{}),
+	}
 	close(m.ready)
 	m.timeout = func() time.Duration { return m.cfg.Timeout }
 	n := min(cfg.Size, len(cands))
-	var rtts []time.Duration
+	rtts := make([]time.Duration, 0, n)
 	for _, c := range cands[:n] {
 		m.active = append(m.active, &member{Candidate: c})
 		rtts = append(rtts, c.RTT)

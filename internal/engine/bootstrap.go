@@ -195,7 +195,7 @@ func (e *Engine) identify(ctx context.Context, cands []canary.Candidate) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("Cloudflare addresses accept TLS for %q, but HTTPS requests through them fail (%s). Try another --sni",
+	return fmt.Errorf("cloudflare addresses accept TLS for %q, but HTTPS requests through them fail (%s). Try another --sni",
 		e.cfg.SNI, errText(lastErr))
 }
 

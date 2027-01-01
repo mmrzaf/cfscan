@@ -95,8 +95,10 @@ func (e *Engine) provisional(cs []*candidate) []*Finalist {
 	out := make([]*Finalist, 0, len(cs))
 	for _, c := range cs {
 		f := &Finalist{IP: c.ip, Colo: c.colo, RTT: c.rtt, P90: c.rtt, Down: -1, Up: -1}
-		f.Score = score.Score(score.Input{RTT: c.rtt, P90: c.rtt, Down: -1, Up: -1,
-			Colo: score.MatchColo(c.colo, e.cfg.PreferColos)}, e.cfg.Weights)
+		f.Score = score.Score(score.Input{
+			RTT: c.rtt, P90: c.rtt, Down: -1, Up: -1,
+			Colo: score.MatchColo(c.colo, e.cfg.PreferColos),
+		}, e.cfg.Weights)
 		f.complete = true
 		out = append(out, f)
 	}
@@ -219,7 +221,7 @@ func (s StageStat) TopFailures(n int) string {
 		k string
 		v int
 	}
-	var kvs []kv
+	kvs := make([]kv, 0, len(s.Failures))
 	for k, v := range s.Failures {
 		kvs = append(kvs, kv{k, v})
 	}

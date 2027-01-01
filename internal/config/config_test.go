@@ -21,10 +21,10 @@ func TestPresetsAreValid(t *testing.T) {
 
 func TestPresetOrdering(t *testing.T) {
 	q, s, f := Default(Quick), Default(Smart), Default(Full)
-	if !(q.Rounds < s.Rounds && s.Rounds < f.Rounds) {
+	if q.Rounds >= s.Rounds || s.Rounds >= f.Rounds {
 		t.Error("rounds should grow with thoroughness")
 	}
-	if !(q.Hold < s.Hold && s.Hold < f.Hold) {
+	if q.Hold >= s.Hold || s.Hold >= f.Hold {
 		t.Error("hold should grow with thoroughness")
 	}
 	if q.SampleBlocks == 0 || s.SampleBlocks != 0 {
@@ -33,7 +33,8 @@ func TestPresetOrdering(t *testing.T) {
 }
 
 func TestParseMode(t *testing.T) {
-	for in, want := range map[string]Mode{"quick": Quick, " SMART ": Smart, "full": Full} {
+	smart := " SMART "
+	for in, want := range map[string]Mode{"quick": Quick, smart: Smart, "full": Full} {
 		if got, err := ParseMode(in); err != nil || got != want {
 			t.Errorf("ParseMode(%q) = %v, %v", in, got, err)
 		}

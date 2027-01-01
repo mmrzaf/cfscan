@@ -46,9 +46,8 @@ func cands(n int) []Candidate {
 type clock struct{ t time.Time }
 
 func (c *clock) now() time.Time { return c.t }
-func (c *clock) add(d time.Duration) time.Time {
+func (c *clock) add(d time.Duration) {
 	c.t = c.t.Add(d)
-	return c.t
 }
 
 func newTest(n int) (*Monitor, *fakeNet, *clock) {
@@ -278,8 +277,8 @@ func TestSettle(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- m.Settle(ctx, t0) }()
 	select {
-	case <-done:
-		t.Fatal("Settle returned before any check started after t")
+	case err := <-done:
+		t.Fatalf("Settle returned before any check started after t: %v", err)
 	case <-time.After(20 * time.Millisecond):
 	}
 	c.add(time.Second)

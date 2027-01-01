@@ -99,7 +99,7 @@ func WriteTable(w io.Writer, r *engine.Result, verbose bool) error {
 		}
 		if len(rejected) > 0 {
 			fmt.Fprintln(ew, "\nRejected finalists:")
-			var rows [][]string
+			rows := make([][]string, 0, len(rejected))
 			for _, f := range rejected {
 				rows = append(rows, []string{f.IP.String(), orDash(f.Colo), f.Rejected})
 			}
@@ -107,20 +107,24 @@ func WriteTable(w io.Writer, r *engine.Result, verbose bool) error {
 		}
 		if len(r.Ranges) > 0 {
 			fmt.Fprintln(ew, "\nRanges:")
-			rows := [][]string{{"PREFIX", "/24s", "PROBED", "WORKING", "PROBES", "OK", "BEST", "RTT"}}
+			rows := make([][]string, 0, 1+len(r.Ranges))
+			rows = append(rows, []string{"PREFIX", "/24s", "PROBED", "WORKING", "PROBES", "OK", "BEST", "RTT"})
 			for _, rs := range r.Ranges {
 				best, rtt := "-", "-"
 				if rs.Best.IsValid() {
 					best, rtt = rs.Best.String(), ms(rs.BestRTT)
 				}
-				rows = append(rows, []string{rs.Prefix.String(), strconv.Itoa(rs.Blocks), strconv.Itoa(rs.BlocksProbed),
-					strconv.Itoa(rs.BlocksOK), strconv.Itoa(rs.Probed), fmt.Sprintf("%.0f%%", pct(rs.OK, rs.Probed)), best, rtt})
+				rows = append(rows, []string{
+					rs.Prefix.String(), strconv.Itoa(rs.Blocks), strconv.Itoa(rs.BlocksProbed),
+					strconv.Itoa(rs.BlocksOK), strconv.Itoa(rs.Probed), fmt.Sprintf("%.0f%%", pct(rs.OK, rs.Probed)), best, rtt,
+				})
 			}
 			writeGrid(ew, rows, map[int]bool{0: true, 6: true})
 		}
 		if len(r.Stages) > 0 {
 			fmt.Fprintln(ew, "\nStages:")
-			rows := [][]string{{"STAGE", "PROBED", "OK", "TIME", "FAILURES"}}
+			rows := make([][]string, 0, 1+len(r.Stages))
+			rows = append(rows, []string{"STAGE", "PROBED", "OK", "TIME", "FAILURES"})
 			for _, s := range r.Stages {
 				rows = append(rows, []string{s.Name, strconv.Itoa(s.Probed), strconv.Itoa(s.OK), dur(s.Elapsed), failures(s.Failures)})
 			}
@@ -170,7 +174,8 @@ func writeFinalists(w io.Writer, fs []engine.Finalist, legend bool) {
 		cols = append(cols, "ORIGIN")
 	}
 	cols = append(cols, "SCORE")
-	rows := [][]string{cols}
+	rows := make([][]string, 0, 1+len(fs))
+	rows = append(rows, cols)
 	for i, f := range fs {
 		colo := orDash(f.Colo)
 		if !f.ColoStable && f.Rounds > 0 {
@@ -295,8 +300,10 @@ func funnel(r *engine.Result) string {
 // WriteCSV writes every finalist as CSV.
 func WriteCSV(w io.Writer, r *engine.Result) error {
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"rank", "ip", "colo", "colo_stable", "rtt_ms", "p90_ms", "jitter_ms", "ttfb_ms",
-		"loss", "rounds", "proto", "hold", "down_mbps", "up_mbps", "origin_ms", "score", "rejected", "note"})
+	_ = cw.Write([]string{
+		"rank", "ip", "colo", "colo_stable", "rtt_ms", "p90_ms", "jitter_ms", "ttfb_ms",
+		"loss", "rounds", "proto", "hold", "down_mbps", "up_mbps", "origin_ms", "score", "rejected", "note",
+	})
 	rank := ranks(r)
 	for _, f := range r.Finalists {
 		rk := ""

@@ -193,7 +193,7 @@ func buildConfig(cmd string, fs *flag.FlagSet, o *options) (config.Config, error
 	if o.origin != "" {
 		u, err := url.Parse(strings.TrimSpace(o.origin))
 		if err != nil {
-			errs = append(errs, fmt.Errorf("--origin: %v", err))
+			errs = append(errs, fmt.Errorf("--origin: %w", err))
 		} else {
 			c.Origin = u
 		}
@@ -235,14 +235,14 @@ func buildConfig(cmd string, fs *flag.FlagSet, o *options) (config.Config, error
 	if set["down"] {
 		n, err := parseSize(o.down)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("--down: %v", err))
+			errs = append(errs, fmt.Errorf("--down: %w", err))
 		}
 		c.DownBytes = n
 	}
 	if set["up"] {
 		n, err := parseSize(o.up)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("--up: %v", err))
+			errs = append(errs, fmt.Errorf("--up: %w", err))
 		}
 		c.UpBytes = n
 	}
@@ -264,7 +264,7 @@ func buildConfig(cmd string, fs *flag.FlagSet, o *options) (config.Config, error
 	if set["weights"] {
 		w, err := score.ParseWeights(o.weights, c.Weights)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("--weights: %v", err))
+			errs = append(errs, fmt.Errorf("--weights: %w", err))
 		}
 		c.Weights = w
 	}
@@ -272,13 +272,13 @@ func buildConfig(cmd string, fs *flag.FlagSet, o *options) (config.Config, error
 		if o.exclude != "" {
 			ps, err := ranges.ParseList(o.exclude)
 			if err != nil {
-				errs = append(errs, fmt.Errorf("--exclude: %v", err))
+				errs = append(errs, fmt.Errorf("--exclude: %w", err))
 			}
 			c.Exclude = ps
 		}
 	}
 	if _, err := report.ParseFormat(o.format); err != nil {
-		errs = append(errs, fmt.Errorf("--format: %v", err))
+		errs = append(errs, fmt.Errorf("--format: %w", err))
 	}
 	if o.quiet && o.verbose {
 		errs = append(errs, errors.New("--quiet and --verbose cannot be combined"))
@@ -308,8 +308,18 @@ func parseSize(s string) (int64, error) {
 	for _, u := range []struct {
 		suffix string
 		mult   int64
-	}{{"GIB", 1 << 30}, {"MIB", 1 << 20}, {"KIB", 1 << 10}, {"GB", 1 << 30}, {"MB", 1 << 20}, {"KB", 1 << 10},
-		{"G", 1 << 30}, {"M", 1 << 20}, {"K", 1 << 10}, {"B", 1}} {
+	}{
+		{"GIB", 1 << 30},
+		{"MIB", 1 << 20},
+		{"KIB", 1 << 10},
+		{"GB", 1 << 30},
+		{"MB", 1 << 20},
+		{"KB", 1 << 10},
+		{"G", 1 << 30},
+		{"M", 1 << 20},
+		{"K", 1 << 10},
+		{"B", 1},
+	} {
 		if strings.HasSuffix(t, u.suffix) {
 			t, mult = strings.TrimSpace(strings.TrimSuffix(t, u.suffix)), u.mult
 			break

@@ -1,6 +1,7 @@
 package ranges
 
 import (
+	"errors"
 	"net/netip"
 	"strings"
 	"testing"
@@ -137,7 +138,7 @@ func TestSpaceOverlapAndSmallPrefixes(t *testing.T) {
 }
 
 func TestSpaceEmpty(t *testing.T) {
-	if _, err := NewSpace(mustList(t, "10.0.0.0/24"), mustList(t, "10.0.0.0/16")); err != ErrEmpty {
+	if _, err := NewSpace(mustList(t, "10.0.0.0/24"), mustList(t, "10.0.0.0/16")); !errors.Is(err, ErrEmpty) {
 		t.Fatalf("err = %v, want ErrEmpty", err)
 	}
 }

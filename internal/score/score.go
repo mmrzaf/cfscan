@@ -70,7 +70,7 @@ func ParseWeights(s string, base Weights) (Weights, error) {
 		}
 		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 		if err != nil {
-			return w, fmt.Errorf("weight %q: %v", part, err)
+			return w, fmt.Errorf("weight %q: %w", part, err)
 		}
 		switch strings.ToLower(strings.TrimSpace(k)) {
 		case "latency", "rtt":

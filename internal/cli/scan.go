@@ -153,14 +153,14 @@ func resolveSpace(cmd string, o *options, cfg *config.Config, printer *progress.
 		if o.ranges != "" {
 			ps, err := ranges.ParseList(o.ranges)
 			if err != nil {
-				return nil, fmt.Errorf("--ranges: %v", err)
+				return nil, fmt.Errorf("--ranges: %w", err)
 			}
 			custom = append(custom, ps...)
 		}
 		if o.rangesFile != "" {
 			ps, err := readPrefixFile(o.rangesFile, nil)
 			if err != nil {
-				return nil, fmt.Errorf("--ranges-file: %v", err)
+				return nil, fmt.Errorf("--ranges-file: %w", err)
 			}
 			custom = append(custom, ps...)
 		}
@@ -219,7 +219,7 @@ func testTargets(args []string, input string, stdin io.Reader) ([]netip.Addr, er
 	if input != "" {
 		ps, err := readPrefixFile(input, stdin)
 		if err != nil {
-			return nil, fmt.Errorf("--input: %v", err)
+			return nil, fmt.Errorf("--input: %w", err)
 		}
 		prefixes = append(prefixes, ps...)
 	}

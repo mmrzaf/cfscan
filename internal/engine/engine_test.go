@@ -185,7 +185,7 @@ func checkResult(t *testing.T, r *engine.Result, top int) {
 }
 
 func ips(fs []engine.Finalist) []string {
-	var out []string
+	out := make([]string, 0, len(fs))
 	for _, f := range fs {
 		out = append(out, f.IP.String())
 	}

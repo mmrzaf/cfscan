@@ -43,6 +43,7 @@ func (p *Prober) Trace(ctx context.Context, ip netip.Addr) (Trace, error) {
 	if err != nil {
 		return Trace{Handshake: hs}, wrap(OpTrace, err)
 	}
+	defer resp.Body.Close()
 	t, err := readTrace(resp)
 	t.Handshake, t.TTFB = hs, ttfb
 	return t, err
